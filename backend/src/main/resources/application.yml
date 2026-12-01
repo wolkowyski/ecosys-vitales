@@ -1,0 +1,44 @@
+spring:
+  application:
+    name: ecosys-vitales
+  datasource:
+    url: ${DATABASE_URL:jdbc:postgresql://localhost:5434/vitales}
+    username: ${DATABASE_USER:vitales}
+    password: ${DATABASE_PASSWORD:vitales}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate.jdbc.time_zone: UTC
+  flyway:
+    enabled: true
+  servlet:
+    multipart:
+      max-file-size: 5MB
+  jackson:
+    time-zone: America/Argentina/Buenos_Aires
+
+server:
+  port: ${PORT:8080}
+  forward-headers-strategy: framework
+  error:
+    include-message: always
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      probes:
+        enabled: true
+
+vitales:
+  # Signing key for the session tokens (HS256): at least 32 characters.
+  jwt-secret: ${JWT_SECRET:solo-para-desarrollo-cambiar-en-produccion-0123456789}
+  jwt-hours: 10
+  time-zone: America/Argentina/Buenos_Aires
+  # Loads the demo data when the database has no users.
+  demo: ${DEMO_DATA:true}
