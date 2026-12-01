@@ -1,0 +1,6 @@
+**/node_modules
+frontend/dist
+backend/target
+backend/src/main/resources/static
+docs
+.git
