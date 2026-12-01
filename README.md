@@ -169,11 +169,29 @@ ecosys-vitales/
 | Variable | Para qué | Valor por defecto |
 |---|---|---|
 | `DATABASE_URL`, `DATABASE_USER`, `DATABASE_PASSWORD` | Conexión a PostgreSQL | la base de `compose.yaml` |
-| `JWT_SECRET` | Firma de las sesiones (32 caracteres o más) | uno de desarrollo; **cambiarlo** fuera de tu máquina |
+| `JWT_SECRET` | Firma de las sesiones (32 caracteres o más) | uno de desarrollo; **cambiarlo** fuera de tu máquina (en Render se genera solo) |
 | `DEMO_DATA` | Cargar la demo si la base está vacía | `true` |
 | `PORT` | Puerto HTTP | `8080` |
 
 **Copias de seguridad (RSW 1.1.7):** `pg_dump "postgresql://vitales:vitales@localhost:5434/vitales" -Fc -f vitales-$(date +%F).dump`.
+
+## Deploy
+
+[`render.yaml`](render.yaml) despliega la app en [Render](https://render.com) como un único servicio Docker, con la base PostgreSQL en [Neon](https://neon.tech) (plan gratuito).
+
+1. **Neon.** Crear un proyecto y copiar la *connection string*, que tiene esta forma: `postgresql://USUARIO:CLAVE@HOST/BASE?sslmode=require`.
+2. **Render.** Ir a *New → Blueprint* y elegir este repositorio. Render pide tres valores, que salen de esa misma URL:
+
+   | Variable | Valor |
+   |---|---|
+   | `DATABASE_URL` | `jdbc:postgresql://HOST/BASE?sslmode=require` (la misma URL con `jdbc:` adelante y sin usuario ni clave) |
+   | `DATABASE_USER` | `USUARIO` |
+   | `DATABASE_PASSWORD` | `CLAVE` |
+
+   Si la URL de Neon trae `&channel_binding=require`, se puede quitar: es una opción de `psql`, no del driver JDBC. `JWT_SECRET` lo genera Render solo.
+3. **Arranque.** El contenedor aplica las migraciones de Flyway y, si la base está vacía, carga la demo (usuarios con clave `vitales`).
+
+El plan gratuito de Render apaga el servicio después de un rato sin uso. La primera visita después de eso tarda alrededor de un minuto, mientras arranca la JVM.
 
 ## Licencia
 
