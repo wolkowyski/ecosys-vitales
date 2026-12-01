@@ -1,0 +1,180 @@
+# EcoSys Vitales
+
+[![CI](https://github.com/wolkowyski/ecosys-vitales/actions/workflows/ci.yml/badge.svg)](https://github.com/wolkowyski/ecosys-vitales/actions/workflows/ci.yml)
+[![Java](https://img.shields.io/badge/Java-21-ED8B00?logo=openjdk&logoColor=white)](https://openjdk.org/)
+[![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4-6DB33F?logo=springboot&logoColor=white)](https://spring.io/projects/spring-boot)
+[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-17-4169E1?logo=postgresql&logoColor=white)](https://www.postgresql.org/)
+[![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)](https://react.dev/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
+Sistema de gestión para **Vitales**, una residencia geriátrica: ingreso de residentes y camas, fichas médicas con historial de versiones y aprobación de cambios sensibles, cocina y dietas, inventario de medicamentos y alimentos, pedidos a proveedores, turnos médicos, actividades, cuotas, chat por área e informes.
+
+Es la **implementación del ERS (IEEE 830) y del modelado** que hicimos en el TPI de **Análisis de Sistemas de Información** (UTN FRRe, 2024). En la materia el trabajo terminaba en el análisis y el diseño; acá está el sistema funcionando, con una [matriz de trazabilidad](docs/trazabilidad.md) que conecta cada requisito con el código que lo implementa y la prueba que lo verifica.
+
+> Vitales es un **escenario ficticio** que planteó la cátedra. El Dr. Anchorena, el personal y los residentes de la demo son inventados.
+
+![Pantalla "Hoy" de la gerencia: mapa de camas, cambios clínicos para aprobar, turnos y pedidos](docs/capturas/hoy-gerencia.png)
+
+---
+
+## Del análisis al código
+
+| Etapa | Cuándo | Dónde |
+|---|---|---|
+| Entrevistas, ERS (requisitos de usuario, de software y no funcionales) | 2024, TPI N.º 1, Grupo 13 (K2.1) | [`docs/tpi-2024/1-ers/`](docs/tpi-2024/1-ers), [`entrevistas/`](docs/tpi-2024/entrevistas) |
+| Casos de uso de negocio y de sistema, modelo de dominio, diagrama de actividades | 2024, TPI N.º 2 | [`docs/tpi-2024/2-modelado/`](docs/tpi-2024/2-modelado) |
+| Del modelo de dominio a la base de datos | 2026 | [`docs/modelo.md`](docs/modelo.md) |
+| Implementación, pruebas y Docker | 2026 | este repositorio |
+| Requisito → código → prueba | 2026 | [`docs/trazabilidad.md`](docs/trazabilidad.md) |
+
+**ERS (2024):** Elisa Alejandra Brites · Luka Edgardo Burgos Salvadeo · Ayrton Leonel Sabadini Cena · Alejandro Valentin Torres · Braian Leonel Wolkowyski.
+**Modelado (2024):** Luka Edgardo Burgos Salvadeo · Ayrton Leonel Sabadini Cena · Alejandro Valentin Torres · Braian Leonel Wolkowyski.
+**Implementación (2026):** Braian Leonel Wolkowyski.
+
+De las 66 filas de la matriz (requisitos de software, no funcionales y casos de uso), **57 están implementadas, 5 de otra forma o en parte y 4 quedaron fuera del alcance** (backups y disponibilidad, que son de la infraestructura; la integración con un sistema hospitalario que no existía, y el mantenimiento, que ningún requisito pedía). La matriz también explica cinco inconsistencias del ERS original, como RU7 y RU10 con los títulos intercambiados.
+
+## Qué hace cada área
+
+| Rol | Qué ve y qué hace |
+|---|---|
+| **Gerente** | Pantalla *Hoy* con el mapa de camas y lo pendiente. Confirma los ingresos, aprueba cambios clínicos y pedidos a proveedores, ve finanzas, informes, usuarios y auditoría |
+| **Jefa de enfermería** | Asigna enfermeros a cada residente, aprueba los cambios sensibles de su equipo, define las dietas, maneja el stock de medicamentos y pide reposición |
+| **Enfermero/a** | Solo ve a **sus** residentes asignados. Edita la ficha (los cambios sensibles esperan aprobación), registra controles y signos vitales, usa medicación del stock |
+| **Jefe de cocina y cocineros** | *Cocina del día*: qué dieta tiene cada residente y sus restricciones, **sin ver datos clínicos**. Cargan el menú semanal; el jefe pide alimentos |
+| **Recepción** | Registra ingresos (con validación de cama libre, DNI repetido y documentación), lista de espera, turnos médicos, inscripción a actividades, cobro de cuotas |
+| **Administración** | Completa proveedor y precios de los pedidos, los envía y los recibe; cuotas, actividades, usuarios, informes y auditoría |
+
+Todas las áreas tienen el **chat** de su área y el general, avisos automáticos y *Mi cuenta* con segundo factor.
+
+**Lo más interesante**, detallado en [`docs/modelo.md`](docs/modelo.md):
+- **Ficha médica versionada.** Cada cambio guarda la ficha completa; se ve quién cambió qué y se puede restaurar una versión anterior (que crea una nueva: el historial nunca se reescribe).
+- **Cambios sensibles con aprobación.** Si un enfermero cambia diagnósticos, alergias, grupo sanguíneo o medicación, eso queda pendiente y lo demás se guarda. La jefa o el gerente ven el antes y el después y aprueban o rechazan. Si la ficha cambió mientras tanto, la aprobación se rechaza en lugar de aplicar algo pensado sobre datos viejos.
+- **Ediciones simultáneas.** Si dos personas editan la misma ficha, la segunda recibe un aviso para recargar en vez de pisar el cambio de la primera.
+- **Stock sin números negativos.** Si veinte enfermeros toman a la vez las últimas diez unidades, se aceptan exactamente diez (hay una prueba que lo hace con hilos reales).
+- **Segundo factor** con Google Authenticator o similar: TOTP (RFC 6238) implementado y probado con los vectores del RFC.
+- **Avisos diarios sin duplicados:** stock bajo, vencimientos, dietas especiales sin menú para mañana, cambios y pedidos para aprobar, ingresos para confirmar, cuotas vencidas, turnos de mañana.
+
+## Capturas
+
+| Ficha médica con un cambio esperando aprobación | Aprobaciones: antes y después |
+|---|---|
+| ![Ficha médica](docs/capturas/ficha-medica.png) | ![Aprobaciones](docs/capturas/aprobaciones.png) |
+| **Cocina del día (sin datos clínicos)** | **Menú semanal por dieta** |
+| ![Cocina](docs/capturas/cocina.png) | ![Menús](docs/capturas/menus.png) |
+| **Pedidos: de la jefatura al stock** | **Informes** |
+| ![Pedidos](docs/capturas/pedidos.png) | ![Informes](docs/capturas/informes.png) |
+| **Registrar ingreso** | **Segundo factor con código QR** |
+| ![Ingreso](docs/capturas/ingreso.png) | ![Segundo factor](docs/capturas/segundo-factor.png) |
+
+<img src="docs/capturas/celular-enfermeria.png" alt="La pantalla de inicio de una enfermera en el celular" width="260" align="right">
+
+Más capturas en [`docs/capturas/`](docs/capturas): residentes, cuidados, inventario, cuotas, chat y login.
+
+**Identidad visual.** Verde eucalipto para la interfaz, caléndula para lo que espera a alguien (ingresos por confirmar, aprobaciones, cuotas pendientes) y rojo solo para alertas reales. La tipografía es **Atkinson Hyperlegible Next**, diseñada por el Braille Institute para leerse bien: el personal la lee en una tablet en medio del turno. El único adorno es la línea de pulso bajo cada título.
+
+La interfaz se adapta al celular (RSW 1.7.1).
+
+<br clear="right">
+
+## Cómo ejecutarlo
+
+### Con Docker (recomendado)
+
+```bash
+docker compose up --build
+```
+
+Abrí <http://localhost:8080>. Se crea la base, Flyway aplica las migraciones y se cargan los datos de demostración.
+
+### Usuarios de prueba
+
+Todos usan la contraseña `vitales`:
+
+| Usuario | Rol |
+|---|---|
+| `gerente` | Gerente (Dr. Luis Anchorena) |
+| `jefa` | Jefa de enfermería |
+| `enfermera`, `enfermero`, `enfermero3` | Enfermería (cada uno con sus residentes asignados) |
+| `cocina` | Jefe de cocina |
+| `cocinero` | Cocinera |
+| `recepcion` | Recepcionista |
+| `administracion` | Administración |
+
+La demo ya trae situaciones para probar: un ingreso esperando confirmación, un cambio de medicación pendiente de aprobación, una dieta especial sin menú para mañana, stock bajo, pedidos en distintos estados y cuotas sin cobrar.
+
+### Para desarrollar
+
+Hace falta JDK 21, Node 24 y Docker.
+
+```bash
+docker compose up -d db              # PostgreSQL 17 en el puerto 5434
+
+cd backend
+./mvnw spring-boot:run               # API en :8080 (en Windows: mvnw.cmd)
+
+cd ../frontend
+npm install
+npm run dev                          # interfaz en :5173 (usa la API de :8080)
+```
+
+## Pruebas
+
+```bash
+cd backend
+./mvnw test
+```
+
+Son **33 pruebas** que levantan la aplicación completa contra **PostgreSQL real** con Testcontainers (necesitan Docker). Los nombres indican el requisito que verifican, por ejemplo `rsw_1_2_2_aNurseOnlySeesTheResidentsAssignedToThem`.
+- [`SecurityTest`](backend/src/test/java/ar/edu/utn/frre/vitales/SecurityTest.java): roles, contraseñas, segundo factor de punta a punta.
+- [`ResidentsTest`](backend/src/test/java/ar/edu/utn/frre/vitales/ResidentsTest.java): ingreso, validaciones, confirmación, cocina sin datos clínicos.
+- [`MedicalRecordTest`](backend/src/test/java/ar/edu/utn/frre/vitales/MedicalRecordTest.java): versiones, aprobaciones, restauración, ediciones simultáneas.
+- [`InventoryOrdersTest`](backend/src/test/java/ar/edu/utn/frre/vitales/InventoryOrdersTest.java): stock por área, aviso de stock bajo, el flujo completo de un pedido y la prueba de concurrencia.
+- [`AdministrationTest`](backend/src/test/java/ar/edu/utn/frre/vitales/AdministrationTest.java): cuotas, turnos sin superposición, cupos, chat, informes y avisos.
+- [`TotpServiceTest`](backend/src/test/java/ar/edu/utn/frre/vitales/security/TotpServiceTest.java): los vectores de prueba del RFC 6238.
+
+Mientras se escribían, las pruebas encontraron dos errores reales: el login en dos pasos rechazaba códigos correctos (Spring inyectaba el decodificador de tokens equivocado) y la descarga de informes fallaba al auditarse dentro de una transacción de solo lectura. Un tercero apareció al sacar las capturas con el build de producción (las rutas del frontend devolvían la página en lugar de los scripts) y ahora tiene su propia prueba, `WebRoutesTest`.
+
+GitHub Actions corre las pruebas, compila el frontend y arma la imagen Docker en cada push.
+
+## Estructura
+
+```text
+ecosys-vitales/
+├── backend/                       Spring Boot 4, Java 21
+│   └── src/main/java/ar/edu/utn/frre/vitales/
+│       ├── security/              roles y permisos, JWT, segundo factor (TOTP)
+│       ├── users/                 login, cuentas, contraseñas
+│       ├── residents/             ingreso, camas, lista de espera, enfermeros asignados
+│       ├── medical/               ficha versionada, aprobaciones, registros de cuidado
+│       ├── nutrition/             dietas, menús, cocina del día
+│       ├── inventory/             stock, movimientos, pedidos, proveedores
+│       ├── agenda/                turnos médicos y actividades
+│       ├── billing/               cuotas y finanzas
+│       ├── chat/  notifications/  chat por área, avisos y alertas diarias
+│       ├── reports/               informes y descargas CSV
+│       └── demo/                  datos de demostración
+│   └── src/main/resources/db/migration/   esquema (Flyway)
+├── frontend/                      React 19 + TypeScript + Mantine
+├── docs/
+│   ├── tpi-2024/                  ERS, modelado, diagramas, entrevistas y presentación (2024)
+│   ├── modelo.md                  modelo de dominio → base de datos, concurrencia
+│   ├── trazabilidad.md            requisito → código → prueba
+│   └── capturas/
+├── Dockerfile                     una sola imagen: Spring Boot sirve la API y el build de React
+└── compose.yaml
+```
+
+## Configuración
+
+| Variable | Para qué | Valor por defecto |
+|---|---|---|
+| `DATABASE_URL`, `DATABASE_USER`, `DATABASE_PASSWORD` | Conexión a PostgreSQL | la base de `compose.yaml` |
+| `JWT_SECRET` | Firma de las sesiones (32 caracteres o más) | uno de desarrollo; **cambiarlo** fuera de tu máquina |
+| `DEMO_DATA` | Cargar la demo si la base está vacía | `true` |
+| `PORT` | Puerto HTTP | `8080` |
+
+**Copias de seguridad (RSW 1.1.7):** `pg_dump "postgresql://vitales:vitales@localhost:5434/vitales" -Fc -f vitales-$(date +%F).dump`.
+
+## Licencia
+
+El código es [MIT](LICENSE). Los documentos de [`docs/tpi-2024/`](docs/tpi-2024) son el trabajo original del Grupo 13 y se publican tal como se entregaron.
