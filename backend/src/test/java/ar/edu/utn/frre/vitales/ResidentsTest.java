@@ -2,17 +2,23 @@ package ar.edu.utn.frre.vitales;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.time.Clock;
 import java.time.LocalDate;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 
 import tools.jackson.databind.JsonNode;
 
 /** RU1 / CUN "Alojar residente": RSW 1.1.1–1.1.6 and the manager's review (RSW 1.1.3). */
 class ResidentsTest extends ApiTest {
+
+    /** The residence's clock: "tomorrow" is tomorrow in Argentina, wherever the tests run. */
+    @Autowired
+    Clock clock;
 
     private long roomWithFreeBeds(boolean free) {
         for (JsonNode room : get("recepcion", "/api/rooms").body()) {
@@ -109,7 +115,7 @@ class ResidentsTest extends ApiTest {
         assertThat(get("cocinero", "/api/kitchen?specialOnly=true").get("residents").valueStream()
                 .allMatch(r -> r.get("special").asBoolean())).isTrue();
         // The demo leaves the soft diet without tomorrow's menu.
-        String tomorrow = LocalDate.now().plusDays(1).toString();
+        String tomorrow = LocalDate.now(clock).plusDays(1).toString();
         assertThat(get("cocina", "/api/kitchen?day=" + tomorrow).get("dietsWithoutMenu").valueStream()
                 .map(JsonNode::asString).toList()).isNotEmpty();
     }
