@@ -1,0 +1,125 @@
+:root {
+  --vital-mist: #eef2f1;
+  --vital-line: #d3ddda;
+}
+
+body {
+  background: var(--vital-mist);
+  color: #1f2a30;
+  font-feature-settings: 'tnum' 1;
+}
+
+/* A section of a page: white sheet with a thin rule, no stacked shadows. */
+.sheet {
+  background: #fff;
+  border: 1px solid var(--vital-line);
+  border-radius: 10px;
+}
+
+.sheet-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 18px 10px;
+  border-bottom: 1px solid var(--vital-line);
+}
+
+.sheet-body {
+  padding: 14px 18px 16px;
+}
+
+/* The pulse line under the page title: the one decorative element of the app. */
+.pulse-rule {
+  display: block;
+  width: 100%;
+  height: 18px;
+  margin-top: 6px;
+}
+
+.pulse-rule {
+  clip-path: inset(0 100% 0 0);
+  animation: draw-pulse 1.1s ease-out 0.1s forwards;
+}
+
+@keyframes draw-pulse {
+  to { clip-path: inset(0 0 0 0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pulse-rule { animation: none; clip-path: none; }
+}
+
+/* Bed map: rooms as small floor plans, one circle per bed. */
+.bed-map {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(128px, 1fr));
+  gap: 10px;
+}
+
+.room {
+  border: 1px solid var(--vital-line);
+  border-radius: 8px;
+  padding: 8px 10px 10px;
+  background: #fff;
+}
+
+.room-number {
+  font-weight: 800;
+  font-size: 1.05rem;
+}
+
+.beds {
+  display: flex;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.bed {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #fff;
+  background: #2e7466;
+}
+
+.bed.free {
+  background: transparent;
+  border: 2px dashed #a1afb6;
+  color: #667e89;
+}
+
+.bed.review {
+  background: #fff7e3;
+  border: 2px solid #d99a1e;
+  color: #734e00;
+}
+
+.diff-before { text-decoration: line-through; color: #ab2f28; }
+.diff-after { color: #245d52; font-weight: 600; }
+
+.chat-bubble {
+  max-width: 72%;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: #fff;
+  border: 1px solid var(--vital-line);
+  white-space: pre-wrap;
+}
+
+.chat-bubble.mine {
+  margin-left: auto;
+  background: #eaf4f1;
+  border-color: #a9d2c6;
+}
+
+a { color: inherit; }
+
+:focus-visible {
+  outline: 2px solid #2e7466;
+  outline-offset: 2px;
+}
