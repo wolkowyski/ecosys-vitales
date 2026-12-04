@@ -40,7 +40,8 @@ class ResidentsTest extends ApiTest {
         body.put("roomId", roomId);
         body.put("physicianId", get("recepcion", "/api/physicians").body().get(0).get("id").asLong());
         body.put("monthlyFee", 450000);
-        body.put("dietId", get("gerente", "/api/diets").body().get(0).get("id").asLong());
+        // Reception registers the admission, so it must be able to choose the diet itself.
+        body.put("dietId", get("recepcion", "/api/diets").body().get(0).get("id").asLong());
         body.put("documents", Map.of("dniCopy", true, "medicalHistory", true, "takesNoMedication", true));
         return body;
     }

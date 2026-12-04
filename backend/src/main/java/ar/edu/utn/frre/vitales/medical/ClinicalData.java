@@ -22,7 +22,7 @@ public record ClinicalData(
         @Size(max = 60) String mobility,
         String clinicalSummary,
         String observations,
-        @Valid List<Medication> medications) {
+        List<@Valid Medication> medications) {
 
     public record Medication(@NotBlank @Size(max = 120) String name, @NotBlank @Size(max = 60) String dose,
                              @NotBlank @Size(max = 120) String schedule) {}
