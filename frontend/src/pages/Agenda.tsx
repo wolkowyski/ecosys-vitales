@@ -13,7 +13,10 @@ import type { Activity, Appointment, Physician, ResidentRow } from '../types'
 const toIso = (value: string | null) => (value ? dayjs(value).toISOString() : null)
 
 function useResidents() {
-  return useQuery({ queryKey: ['residents', 'current', ''], queryFn: () => api.get<ResidentRow[]>('/residents') })
+  // The kitchen sees the activities but has no access to the resident list.
+  const { can } = useSession()
+  return useQuery({ queryKey: ['residents', 'current', ''], queryFn: () => api.get<ResidentRow[]>('/residents'),
+    enabled: can('residents.read') })
 }
 
 function NewAppointment({ onClose }: { onClose: () => void }) {
