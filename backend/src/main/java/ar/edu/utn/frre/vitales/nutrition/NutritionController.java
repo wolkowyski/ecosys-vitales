@@ -84,8 +84,9 @@ public class NutritionController {
         this.clock = clock;
     }
 
+    // Reception and administration register admissions (RU1), and an admission needs a diet.
     @GetMapping("/diets")
-    @PreAuthorize("hasAuthority('kitchen.read')")
+    @PreAuthorize("hasAnyAuthority('kitchen.read', 'residents.write')")
     @Transactional(readOnly = true)
     public List<DietOut> list() {
         Map<Long, Long> counts = currentAssignments().values().stream()
