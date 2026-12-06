@@ -142,14 +142,15 @@ cd backend
 ./mvnw test
 ```
 
-Son **36 pruebas** que levantan la aplicación completa contra **PostgreSQL real** con Testcontainers (necesitan Docker). Los nombres indican el requisito que verifican, por ejemplo `rsw_1_2_2_aNurseOnlySeesTheResidentsAssignedToThem`.
+Son **36 pruebas**. **30 son de integración**: levantan la aplicación completa contra **PostgreSQL real** con Testcontainers (necesitan Docker). Los nombres indican el requisito que verifican, por ejemplo `rsw_1_2_2_aNurseOnlySeesTheResidentsAssignedToThem`. Las otras **6 son unitarias**.
 - [`SecurityTest`](backend/src/test/java/ar/edu/utn/frre/vitales/SecurityTest.java): roles, contraseñas, segundo factor de punta a punta.
 - [`ResidentsTest`](backend/src/test/java/ar/edu/utn/frre/vitales/ResidentsTest.java): ingreso, validaciones, confirmación, cocina sin datos clínicos.
 - [`MedicalRecordTest`](backend/src/test/java/ar/edu/utn/frre/vitales/MedicalRecordTest.java): versiones, aprobaciones, restauración, ediciones simultáneas.
 - [`InventoryOrdersTest`](backend/src/test/java/ar/edu/utn/frre/vitales/InventoryOrdersTest.java): stock por área, aviso de stock bajo, el flujo completo de un pedido y la prueba de concurrencia.
 - [`AdministrationTest`](backend/src/test/java/ar/edu/utn/frre/vitales/AdministrationTest.java): cuotas, turnos sin superposición, cupos, chat, informes y avisos.
-- [`TotpServiceTest`](backend/src/test/java/ar/edu/utn/frre/vitales/security/TotpServiceTest.java): los vectores de prueba del RFC 6238.
-- [`AppPropertiesTest`](backend/src/test/java/ar/edu/utn/frre/vitales/common/AppPropertiesTest.java): sin la demo, la app no arranca con el `JWT_SECRET` de desarrollo.
+- [`WebRoutesTest`](backend/src/test/java/ar/edu/utn/frre/vitales/WebRoutesTest.java): las rutas de React devuelven la página, y los archivos compilados y la API no.
+- [`TotpServiceTest`](backend/src/test/java/ar/edu/utn/frre/vitales/security/TotpServiceTest.java), unitaria: los vectores de prueba del RFC 6238.
+- [`AppPropertiesTest`](backend/src/test/java/ar/edu/utn/frre/vitales/common/AppPropertiesTest.java), unitaria: sin la demo, la app no arranca con el `JWT_SECRET` de desarrollo.
 
 Mientras se escribían, las pruebas encontraron dos errores reales: el login en dos pasos rechazaba códigos correctos (Spring inyectaba el decodificador de tokens equivocado) y la descarga de informes fallaba al auditarse dentro de una transacción de solo lectura. Un tercero apareció al sacar las capturas con el build de producción (las rutas del frontend devolvían la página en lugar de los scripts) y ahora tiene su propia prueba, `WebRoutesTest`. El cuarto lo encontró un recorrido automático de todas las pantallas con cada rol: recepción no podía listar los tipos de alimentación, así que no podía completar un ingreso. La prueba de ingreso pedía las dietas como gerente y por eso no lo veía; ahora las pide como recepción.
 
@@ -218,7 +219,7 @@ Lo que este sistema **no** hace, para no prometer de más:
 - **Escenario ficticio:** no lo usa una residencia real y los datos de la demo son inventados. No pasó por una validación de seguridad o de privacidad para datos de salud reales.
 - **Fuera de alcance:** backups y alta disponibilidad (son de la infraestructura; el README explica `pg_dump`) y la integración con un sistema hospitalario.
 - **Sin envío de correos ni SMS:** los avisos se ven dentro del sistema.
-- **Frontend sin pruebas automáticas propias:** las reglas se prueban en la API (36 pruebas), y la interfaz se revisa con el build tipado y con un recorrido de todas las pantallas por rol.
+- **Frontend sin pruebas automáticas propias:** las reglas se prueban en la API (30 pruebas de integración), y la interfaz se revisa con el build tipado y con un recorrido de todas las pantallas por rol.
 
 ## Licencia
 
