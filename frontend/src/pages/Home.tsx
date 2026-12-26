@@ -85,7 +85,7 @@ function TodayAppointments() {
           {list.map((a) => (
             <Group key={a.id} gap="sm" wrap="nowrap">
               <Text fw={700} w={110} size="sm" style={{ flexShrink: 0 }}>{dayjs(a.startsAt).isSame(dayjs(), 'day') ? 'Hoy' : 'Mañana'} {ftime(a.startsAt)}</Text>
-              <Text size="sm">{a.resident} <Text span c="slate.6">(hab. {a.room}), {a.reason.toLowerCase()}</Text></Text>
+              <Text size="sm">{a.resident} <Text span inherit c="slate.6">(hab. {a.room}), {a.reason.toLowerCase()}</Text></Text>
             </Group>
           ))}
         </Stack>

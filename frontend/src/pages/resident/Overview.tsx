@@ -26,7 +26,7 @@ function Nurses({ r }: { r: Resident }) {
         {r.nurses.length === 0 && <Text size="sm">Sin asignar.</Text>}
         {r.nurses.map((n) => (
           <Group key={n.id} justify="space-between">
-            <Text size="sm">{n.name} <Text span c="slate.6">({n.role})</Text></Text>
+            <Text size="sm">{n.name} <Text span inherit c="slate.6">({n.role})</Text></Text>
             {can('nurses.assign') && (
               <ActionIcon variant="subtle" color="cardio" aria-label={`Quitar a ${n.name}`} onClick={() => unassign.mutate(n.id)}>
                 <IconTrash size={16} />

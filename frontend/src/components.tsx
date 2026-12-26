@@ -85,7 +85,7 @@ export function StatusBadge({ map, value }: { map: Record<string, { label: strin
 /** Label/value pairs, used in the resident file. */
 export function Facts({ items }: { items: [string, ReactNode][] }) {
   return (
-    <dl style={{ display: 'grid', gridTemplateColumns: 'minmax(120px, max-content) minmax(0, 1fr)', gap: '6px 18px', margin: 0 }}>
+    <dl style={{ display: 'grid', gridTemplateColumns: 'minmax(140px, max-content) minmax(0, 1fr)', gap: '6px 18px', margin: 0 }}>
       {items.map(([label, value]) => (
         <div key={label} style={{ display: 'contents' }}>
           <dt><Text c="slate.7" size="sm">{label}</Text></dt>

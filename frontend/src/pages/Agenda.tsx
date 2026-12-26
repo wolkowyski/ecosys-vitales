@@ -69,7 +69,7 @@ function Appointments() {
                 {items.map((a) => (
                   <Table.Tr key={a.id}>
                     <Table.Td w={70} fw={700}>{ftime(a.startsAt)}</Table.Td>
-                    <Table.Td>{a.resident} <Text span c="slate.6">(hab. {a.room})</Text></Table.Td>
+                    <Table.Td>{a.resident} <Text span inherit c="slate.6">(hab. {a.room})</Text></Table.Td>
                     <Table.Td>{a.reason}</Table.Td>
                     <Table.Td>{a.physician ?? '—'}</Table.Td>
                     <Table.Td><StatusBadge map={APPOINTMENT_STATUS} value={a.status} /></Table.Td>

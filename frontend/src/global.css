@@ -154,6 +154,9 @@ body {
   border-color: #a9d2c6;
 }
 
+/* A very long name breaks instead of pushing the page out of the screen. */
+h1, h2, .sheet p { overflow-wrap: anywhere; }
+
 a { color: inherit; }
 
 :focus-visible {

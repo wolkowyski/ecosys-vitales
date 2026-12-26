@@ -51,7 +51,7 @@ export default function Reports() {
           </Sheet>
           <SimpleGrid cols={{ base: 1, md: 2 }} spacing="lg">
             <Sheet title="Ingresos y egresos por mes">
-              <BarChart h={240} data={s.admissionsByMonth.map((m) => ({ ...m, month: fmonth(m.month).split(' ')[0] }))} dataKey="month"
+              <BarChart h={240} data={s.admissionsByMonth.map((m) => ({ ...m, month: fmonth(m.month).slice(0, 3) }))} dataKey="month"
                 series={[{ name: 'admissions', label: 'Ingresos', color: 'eucalyptus.6' }, { name: 'discharges', label: 'Egresos', color: 'slate.4' }]} withLegend yAxisProps={{ allowDecimals: false }} />
             </Sheet>
             <Sheet title="Residentes por edad">

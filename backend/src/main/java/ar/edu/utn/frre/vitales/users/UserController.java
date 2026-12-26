@@ -1,9 +1,7 @@
 package ar.edu.utn.frre.vitales.users;
 
-import java.security.SecureRandom;
 import java.time.Instant;
 import java.util.Arrays;
-import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -65,17 +63,19 @@ public class UserController {
     private final AppUserRepository users;
     private final AuditLogRepository auditLog;
     private final PasswordEncoder passwords;
+    private final TemporaryPasswords temporaryPasswords;
     private final UserNames names;
     private final CurrentUser current;
     private final AuditService audit;
     private final NotificationService notifications;
-    private final SecureRandom random = new SecureRandom();
 
     public UserController(AppUserRepository users, AuditLogRepository auditLog, PasswordEncoder passwords,
-                          UserNames names, CurrentUser current, AuditService audit, NotificationService notifications) {
+                          TemporaryPasswords temporaryPasswords, UserNames names, CurrentUser current,
+                          AuditService audit, NotificationService notifications) {
         this.users = users;
         this.auditLog = auditLog;
         this.passwords = passwords;
+        this.temporaryPasswords = temporaryPasswords;
         this.names = names;
         this.current = current;
         this.audit = audit;
@@ -154,9 +154,7 @@ public class UserController {
         if (user.getRole() == Role.MANAGER && actor.getRole() != Role.MANAGER) {
             throw ApiException.forbidden("Solo el gerente puede blanquear cuentas de gerente");
         }
-        byte[] bytes = new byte[9];
-        random.nextBytes(bytes);
-        String temporary = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+        String temporary = temporaryPasswords.next();
         user.changePassword(passwords.encode(temporary), true);
         user.setTotpEnabled(false);
         user.setTotpSecret(null);
