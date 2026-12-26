@@ -1,9 +1,11 @@
 import dayjs from 'dayjs'
 import 'dayjs/locale/es'
+import customParseFormat from 'dayjs/plugin/customParseFormat'
 import relativeTime from 'dayjs/plugin/relativeTime'
 
 dayjs.locale('es')
 dayjs.extend(relativeTime)
+dayjs.extend(customParseFormat)
 
 const pesos = (digits: number) => new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', minimumFractionDigits: digits, maximumFractionDigits: digits })
 const whole = pesos(0)
@@ -23,6 +25,12 @@ export const fmonth = (value: string) => {
 }
 export const isoDay = (d: Date | dayjs.Dayjs | string) => dayjs(d).format('YYYY-MM-DD')
 export const today = () => isoDay(dayjs())
+
+/** A date typed by hand: day, month and year, with or without zeros. By default 05/06/1940 was read as the 6th of May. */
+export const typedDate = (text: string) => {
+  const date = dayjs(text.trim().replace(/[-.]/g, '/'), ['DD/MM/YYYY', 'D/M/YYYY'], true)
+  return date.isValid() ? isoDay(date) : null
+}
 
 /** Without accents or capitals, to search: "losartan" finds "Losartán". */
 export const plain = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()

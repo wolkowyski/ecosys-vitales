@@ -47,12 +47,22 @@ body {
   width: 100%;
 }
 
+/* Medicine, dose, times and the button to take it out. */
+.medication-row {
+  display: grid;
+  grid-template-columns: 2fr 1fr 1fr auto;
+  gap: 10px;
+  align-items: end;
+}
+
 @media (max-width: 62em) {
   .span-two { grid-column: auto; }
 }
 
 @media (max-width: 48em) {
   .sheet-head { flex-wrap: wrap; }
+  .medication-row { grid-template-columns: 1fr 1fr auto; }
+  .medication-row > :first-child { grid-column: 1 / -1; }
 
   /* A row with several texts becomes two or three lines instead of six narrow columns. */
   .stacks tr {
@@ -155,7 +165,8 @@ body {
 }
 
 /* A very long name breaks instead of pushing the page out of the screen. */
-h1, h2, .sheet p { overflow-wrap: anywhere; }
+h1, h2 { overflow-wrap: anywhere; }
+.sheet p { overflow-wrap: break-word; }
 
 a { color: inherit; }
 

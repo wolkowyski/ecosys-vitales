@@ -42,14 +42,19 @@ function outside() {
   return { extra: document.documentElement.scrollWidth - innerWidth, cut: cut.length }
 }
 
-async function visit(user, routes, viewport) {
+/** A page already signed in as one of the demo users. */
+async function open(user, viewport) {
   const answer = await fetch(`${address}/api/auth/login`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: user, password: 'vitales' }),
   })
   const { accessToken } = await answer.json()
   const context = await browser.newContext({ viewport, locale: 'es-AR', timezoneId: 'America/Argentina/Buenos_Aires', reducedMotion: 'reduce' })
   await context.addInitScript((token) => localStorage.setItem('vitales.token', token), accessToken)
-  const page = await context.newPage()
+  return context.newPage()
+}
+
+async function visit(user, routes, viewport) {
+  const page = await open(user, viewport)
   let where = ''
   const note = (problem) => problems.add(`${viewport.width} ${user} ${where}: ${problem}`)
   page.on('console', (m) => m.type() === 'error' && note(m.text().slice(0, 160)))
@@ -74,10 +79,23 @@ async function visit(user, routes, viewport) {
     }
     opened++
   }
-  await context.close()
+  await page.context().close()
 }
 
-await Promise.all(SCREENS.flatMap((viewport) => Object.entries(PAGES).map(([user, routes]) => visit(user, routes, viewport))))
+/** A date typed by hand is day, month, year. */
+async function typeDate() {
+  const page = await open('recepcion', SCREENS[0])
+  await page.goto(`${address}/residentes/nuevo`)
+  const field = page.getByLabel('Fecha de nacimiento').first()
+  await field.fill('5/6/1940')
+  await field.blur()
+  await page.waitForFunction((e) => e.value.length === 10, await field.elementHandle()).catch(() => {})
+  const read = await field.inputValue()
+  if (read !== '05/06/1940') problems.add(`5/6/1940 was read as ${read}`)
+  await page.context().close()
+}
+
+await Promise.all([typeDate(), ...SCREENS.flatMap((viewport) => Object.entries(PAGES).map(([user, routes]) => visit(user, routes, viewport)))])
 await browser.close()
 for (const problem of problems) console.log(problem)
 console.log(`${opened} pages opened, ${problems.size} problems`)

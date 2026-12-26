@@ -1,5 +1,5 @@
 import { createTheme, type ComboboxItem, type MantineColorsTuple, type OptionsFilter } from '@mantine/core'
-import { plain } from './format'
+import { plain, typedDate } from './format'
 
 /*
  * Visual identity: a calm clinical chart, not a hospital. Eucalyptus green for the chrome and
@@ -45,5 +45,6 @@ export const theme = createTheme({
     Table: { defaultProps: { verticalSpacing: 7, highlightOnHover: true } },
     Badge: { styles: { root: { textTransform: 'none', fontWeight: 600, letterSpacing: 0 } } },
     Select: { defaultProps: { filter: words } },
+    DateInput: { defaultProps: { dateParser: typedDate } },
   },
 })
