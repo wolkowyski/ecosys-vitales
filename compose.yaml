@@ -1,5 +1,6 @@
-# docker compose up            ->  http://localhost:8080  (app + API + PostgreSQL with demo data)
-#   uses the published image from GHCR; `docker compose up --build` builds it from this checkout.
+# docker compose up -d --wait   ->  http://localhost:8080  (app, API and PostgreSQL with demo data)
+#   Uses the published image from GHCR; with --build it is made from this checkout.
+#   If 8080 is taken, set WEB_PORT to another one.
 services:
   db:
     image: postgres:17-alpine
@@ -8,7 +9,7 @@ services:
       POSTGRES_PASSWORD: vitales
       POSTGRES_DB: vitales
     ports:
-      - "5434:5432"
+      - "127.0.0.1:5434:5432"  # only for this computer: the password is public
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -27,10 +28,10 @@ services:
       DATABASE_URL: jdbc:postgresql://db:5432/vitales
       DATABASE_USER: vitales
       DATABASE_PASSWORD: vitales
-      JWT_SECRET: solo-para-desarrollo-local-cambiar-en-produccion
+      # Demo: public users and signing key. For real use, take this line out and set JWT_SECRET.
       DEMO_DATA: "true"
     ports:
-      - "8080:8080"
+      - "${WEB_PORT:-8080}:8080"
 
 volumes:
   pgdata:
