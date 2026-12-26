@@ -14,17 +14,17 @@ Cada requisito del [ERS](tpi-2024/1-ers/) (TPI 1) y cada caso de uso del [modela
 | RSW 1.1.2 Campos claramente etiquetados | ✅ | Formulario por secciones; los errores de validación dicen qué campo falla | `ResidentsTest.invalidDataIsExplainedField` |
 | RSW 1.1.3 El gerente revisa y confirma antes de dar por bueno el ingreso | 🟡 | El residente se guarda en estado *Falta confirmar* y la gerencia lo confirma (`POST /residents/{id}/confirm`). Guardarlo recién después de la revisión perdería la carga si el gerente no está; así queda registrado y marcado | mismo test |
 | RSW 1.1.4 / 1.1.5 Base relacional con relaciones adecuadas | ✅ | PostgreSQL 17, migración `V1__esquema.sql` con claves foráneas, `CHECK` y `UNIQUE` | todos los tests corren contra PostgreSQL real (Testcontainers) |
-| RSW 1.1.6 Validaciones para evitar duplicados | ✅ | DNI único (409), cama libre, documentación completa (422 con la lista de lo que falta) | `rsw_1_1_6_duplicateDniIsRejected`, `aFullRoomSuggestsTheWaitlist`, `rsw_1_1_2_missingDocumentsAreListed` |
+| RSW 1.1.6 Validaciones para evitar duplicados | ✅ | DNI único (409), cama libre aunque dos personas la pidan a la vez, documentación completa (422 con la lista de lo que falta) | `rsw_1_1_6_duplicateDniIsRejected`, `theLastBedIsForOnePersonOnly`, `rsw_1_1_2_missingDocumentsAreListed` |
 | RSW 1.1.7 Copias de seguridad periódicas | ⛔ | Es responsabilidad de la infraestructura (backups del PostgreSQL administrado), no de la aplicación | — |
-| RSW 1.1.8 / 1.1.9 Auditoría de las acciones y de cada modificación | ✅ | `AuditService` registra ingreso, confirmación, cambios (con el detalle campo por campo) y egreso; pantalla *Auditoría* | `AdministrationTest.ru6_reportsAndCsvExport` (auditoría de descargas) |
+| RSW 1.1.8 / 1.1.9 Edición de los datos y auditoría de cada modificación | 🟡 | `AuditService` registra ingreso, confirmación, cambios (con el detalle campo por campo) y egreso; pantalla *Auditoría*. La ficha médica se edita en pantalla; el teléfono, la habitación o la cuota se cambian por la API (`PATCH /api/residents/{id}`) y todavía no tienen pantalla | `ResidentsTest.thePersonalDataCanBeCorrectedButNotErased` |
 | RSW 1.1.10 Revertir modificaciones | ✅ | La ficha médica guarda cada versión completa y se puede restaurar una anterior; restaurar crea una versión nueva, nunca reescribe el historial | `MedicalRecordTest.aNurseChangesHarmlessFieldsDirectlyAndSensitiveOnesWithApproval` |
 
 ### RU2. Modificación de información por enfermeros (solo sus residentes asignados)
 
 | Requisito | Estado | Dónde | Test |
 |---|---|---|---|
-| RSW 1.2.1 Autenticación que identifica a cada enfermero | ✅ | Usuario y contraseña propios, JWT por sesión | `SecurityTest.rsw_2_1_1_loginAndCurrentUser` |
-| RSW 1.2.2 Cada enfermero accede solo a sus residentes asignados | ✅ | `ClinicalAccess.require`: el enfermero solo lista y abre la ficha de los residentes que tiene asignados; la jefa asigna desde la ficha del residente | `SecurityTest.rsw_1_2_2_aNurseOnlySeesTheResidentsAssignedToThem` |
+| RSW 1.2.1 Autenticación que identifica a cada enfermero | ✅ | Usuario y contraseña propios, JWT por sesión. El rol y el estado de la cuenta se leen de la base en cada pedido | `SecurityTest.rsw_2_1_1_loginAndCurrentUser` |
+| RSW 1.2.2 Cada enfermero accede solo a sus residentes asignados | ✅ | `ClinicalAccess.require`: el enfermero solo lista y abre la ficha de los residentes que tiene asignados; la jefa asigna desde la ficha del residente. En los movimientos del stock, el nombre de los demás figura como reservado | `SecurityTest.rsw_1_2_2_aNurseOnlySeesTheResidentsAssignedToThem`, `InventoryOrdersTest.onlyWhoCaresForAResidentSeesWhichMedicineTheyTook` |
 | RSW 1.2.3 Interfaz con los campos necesarios | ✅ | Editor de la ficha médica y registros de cuidado (signos vitales con rangos válidos) | `MedicalRecordTest.careNotesValidateVitalSigns` |
 | RSW 1.2.4 Control de versiones y reversión | ✅ | Tabla `medical_record_version` con una foto completa por versión | ver RSW 1.1.10 |
 | RSW 1.2.5 Avisar a la jefa y al gerente de cambios importantes | ✅ | Notificación a gerencia y jefatura cuando cambian datos sensibles | `MedicalRecordTest` (avisos de aprobación) |
@@ -55,7 +55,7 @@ Cada requisito del [ERS](tpi-2024/1-ers/) (TPI 1) y cada caso de uso del [modela
 | Requisito | Estado | Dónde | Test |
 |---|---|---|---|
 | RSW 1.5.1 Alertar al gerente de cada intento que requiere aprobación | ✅ | Notificación *Cambio clínico para aprobar* | `aNurseChangesHarmlessFieldsDirectlyAndSensitiveOnesWithApproval` |
-| RSW 1.5.2 Reporte de cada modificación con aprobar o denegar | ✅ | Pantalla *Aprobaciones*: cada pedido muestra antes y después de cada campo | `theDemoHasAPendingRequestForTheHeadNurse` |
+| RSW 1.5.2 Reporte de cada modificación con aprobar o denegar | ✅ | Pantalla *Aprobaciones*: cada pedido muestra antes y después de cada campo, también cuando ya se resolvió | `aRequestIsApprovedOrRejectedButNeverBoth`, `aDecidedRequestStillShowsWhatItChanged` |
 | RSW 1.5.3 Gerente y jefa modifican directamente | ✅ | Sus cambios se aplican sin aprobación (quedan versionados y auditados) | `aStaleEditIsRejectedInsteadOfOverwritingSomeoneElsesChange` |
 
 ### RU6. Reportes, estadísticas y cuentas (administración)
@@ -65,7 +65,7 @@ Cada requisito del [ERS](tpi-2024/1-ers/) (TPI 1) y cada caso de uso del [modela
 | Reportes y estadísticas | ✅ | *Informes*: ocupación, ingresos y egresos, edades, medicación usada, actividad del personal, cobranzas; descarga en CSV para Excel | `ru6_reportsAndCsvExport` |
 | RSW 2.1.1 Autenticación con credenciales | ✅ | | `wrongPasswordAndMissingTokenAreRejected` |
 | RSW 2.1.2 Alta de usuarios con usuario, contraseña, área y correo | ✅ | *Usuarios*; el área sale del rol | `rsw_2_1_3_temporaryPasswordMustBeChanged` |
-| RSW 2.1.3 Cambio y restablecimiento de contraseña | ✅ | *Mi cuenta*; administración genera una contraseña temporal que se debe cambiar | mismo test |
+| RSW 2.1.3 Cambio y restablecimiento de contraseña | ✅ | *Mi cuenta*; administración genera una contraseña temporal, con la que solo se puede cambiarla. Una contraseña nueva cierra las sesiones abiertas | mismo test |
 | RSW 1.6.4 Niveles de acceso por área | ✅ | Matriz de permisos en `Role` | `rnf_1_6_rolesLimitWhatEachUserCanDo` |
 | RSW 1.6.5 Contraseñas cifradas | ✅ | BCrypt (hash con sal; no se pueden descifrar) | `rsw_1_6_5_passwordsAreStoredHashed` |
 | RSW 1.6.6 Aviso de cuenta creada | 🟡 | Aviso de bienvenida dentro del sistema. La contraseña **no** se manda por mensaje: se entrega en persona y se cambia al entrar (mandarla por correo la expondría) | — |
@@ -86,7 +86,7 @@ El título habla de transporte, pero sus tres RSW describen un **chat**. Se impl
 | Requisito | Estado | Dónde | Test |
 |---|---|---|---|
 | RSW 2.3.1 Lista de compras pendientes | ✅ | *Pedidos* en curso | `ru8_orderFromRequestToReception` |
-| RSW 1.8.2 Marcar elementos como obtenidos o no obtenidos | ✅ | Al recibir un pedido se marca cada línea; solo lo obtenido entra al stock | mismo test |
+| RSW 1.8.2 Marcar elementos como obtenidos o no obtenidos | ✅ | Al recibir un pedido se marca cada línea; solo lo obtenido entra al stock. Lo recibe administración o la jefatura de esa área | mismo test, `anOrderIsReceivedByItsAreaOrByAdministration` |
 
 ### RU10. "Comunicación interna entre departamentos"
 
@@ -106,14 +106,14 @@ El título habla de comunicación, pero sus RSW describen la **carga de inventar
 | NF 1.1 Privacidad y acceso controlado | ✅ | Permisos por rol, enfermería solo ve a sus residentes, cocina no ve datos clínicos |
 | NF 1.2 Equipos actuales sin actualizaciones costosas | ✅ | Aplicación web; un navegador alcanza |
 | NF 1.3 Integración con sistemas hospitalarios externos | ⛔ | No había un sistema concreto con quién integrarse. La API REST documentada es el punto de entrada para hacerlo |
-| NF 1.4 Usuarios concurrentes sin perder integridad | ✅ | Bloqueo de fila en stock, pedidos, fichas y cupos; la ficha usa número de versión para no pisar cambios ajenos | `concurrentConsumptionNeverOversells` (20 usos simultáneos de 10 unidades: exactamente 10 se aceptan) |
+| NF 1.4 Usuarios concurrentes sin perder integridad | ✅ | Bloqueo de fila en stock, pedidos, fichas, aprobaciones, camas, dietas, turnos, cupos y cuotas; la ficha usa número de versión para no pisar cambios ajenos. Una prueba manda pedidos simultáneos a cada uno: por ejemplo, 20 usos de 10 unidades aceptan exactamente 10 (`concurrentConsumptionNeverOversells`) |
 | NF 1.5 Auditoría de las acciones sobre datos médicos | ✅ | `audit_log` con quién, qué, cuándo y el detalle |
-| NF 1.6 Roles de acceso | ✅ | 7 roles, permisos en `Role` | `rnf_1_6_rolesLimitWhatEachUserCanDo` |
+| NF 1.6 Roles de acceso | ✅ | 7 roles, permisos en `Role` (`rnf_1_6_rolesLimitWhatEachUserCanDo`) |
 | NF 1.7 Spring y SQL | ✅ | Spring Boot 4 + PostgreSQL |
 | NF 1.8 HTTPS | 🟡 | Lo da el hosting (el contenedor corre detrás de un proxy con TLS). En local es HTTP |
 | NF 1.9 Interfaz intuitiva | ✅ | Pantalla *Hoy* con lo pendiente de cada área; tipografía Atkinson Hyperlegible pensada para lectura fácil |
 | NF 1.10 Disponibilidad 99,99 % | ⛔ | Depende de la infraestructura, no del código |
-| NF 1.11 Autenticación multifactor y gestión de sesiones | ✅ | Segundo factor con app de autenticación (TOTP, RFC 6238), sesiones con vencimiento | `TotpServiceTest`, `rnf_1_11_secondFactorWithAnAuthenticatorApp` |
+| NF 1.11 Autenticación multifactor y gestión de sesiones | ✅ | Segundo factor con app de autenticación (TOTP, RFC 6238), sesiones con vencimiento que se cierran al cambiar la contraseña, y espera de 15 minutos después de cinco intentos fallidos (`TotpServiceTest`, `LoginThrottleTest`, `SecurityTest`) |
 
 ## Casos de uso del TPI 2
 
