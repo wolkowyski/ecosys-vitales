@@ -51,7 +51,7 @@ Vitales cuida hasta 30 personas, y sus registros se llevan en papel y en Excel. 
 
 | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/folder-dark.svg"><img src="docs/img/icons/folder-light.svg" alt="" width="36" align="absmiddle"></picture><br>¿Dónde está la ficha? | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/branch-dark.svg"><img src="docs/img/icons/branch-light.svg" alt="" width="36" align="absmiddle"></picture><br>Cada área por su lado | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/lock-dark.svg"><img src="docs/img/icons/lock-light.svg" alt="" width="36" align="absmiddle"></picture><br>Cocina lee de más |
 |:---:|:---:|:---:|
-| Los papeles se acumulan, y cuesta encontrar el historial clínico de un residente cuando hace falta. | Enfermería, cocina y administración llevan sus propias anotaciones, y se avisan por teléfono. | Los cocineros trabajan con una planilla de indicaciones médicas, aunque les alcanza con saber qué puede comer cada uno. |
+| Los papeles se acumulan, y cuesta encontrar el historial clínico de un residente cuando hace falta. | Enfermería, cocina y la oficina llevan cada una sus notas, y se avisan por teléfono. | Los cocineros usan una planilla con datos médicos, aunque les alcanza con saber qué puede comer cada uno. |
 
 Vitales es un caso ficticio que la cátedra de Análisis de Sistemas les dio a sus alumnos. El trabajo terminaba en los requisitos y el diseño; este es el sistema.
 
