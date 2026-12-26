@@ -26,30 +26,26 @@ function url(path: string, params?: Params) {
   return `/api${path}${qs ? `?${qs}` : ''}`
 }
 
-function detailOf(body: unknown, fallback: string): string {
-  const detail = (body as { detail?: unknown })?.detail
-  return typeof detail === 'string' && detail ? detail : fallback
-}
-
-async function request<T>(method: string, path: string, options: { params?: Params; body?: unknown } = {}): Promise<T> {
+/** The answer, or an ApiError with the message of the API. A 401 outside the login means the session ended. */
+async function send(method: string, path: string, options: { params?: Params; body?: unknown } = {}): Promise<Response> {
   const headers: Record<string, string> = {}
   const token = tokenStore.get()
   if (token) headers.Authorization = `Bearer ${token}`
-  let body: BodyInit | undefined
-  if (options.body !== undefined) {
-    headers['Content-Type'] = 'application/json'
-    body = JSON.stringify(options.body)
-  }
-  const response = await fetch(url(path, options.params), { method, headers, body })
+  if (options.body !== undefined) headers['Content-Type'] = 'application/json'
+  const response = await fetch(url(path, options.params), {
+    method, headers, body: options.body === undefined ? undefined : JSON.stringify(options.body),
+  }).catch(() => { throw new ApiError(0, 'No hay conexión con el sistema. Probá de nuevo en un momento.') })
+  if (response.ok) return response
   if (response.status === 401 && !path.startsWith('/auth/login')) {
-    tokenStore.clear()
-    window.dispatchEvent(new Event('vitales:logout'))
+    window.dispatchEvent(new Event('vitales:expired'))
+    throw new ApiError(401, 'Tu sesión terminó')
   }
-  if (!response.ok) {
-    const data = await response.json().catch(() => null)
-    throw new ApiError(response.status, detailOf(data, `Error ${response.status}`))
-  }
-  const text = await response.text()
+  const { detail } = await response.json().catch(() => ({})) as { detail?: string }
+  throw new ApiError(response.status, detail || `Error ${response.status}`)
+}
+
+async function request<T>(...args: Parameters<typeof send>): Promise<T> {
+  const text = await (await send(...args)).text()
   return (text ? JSON.parse(text) : undefined) as T
 }
 
@@ -61,17 +57,15 @@ export interface LoginResult {
 
 export const api = {
   get: <T>(path: string, params?: Params) => request<T>('GET', path, { params }),
-  post: <T>(path: string, body?: unknown, params?: Params) => request<T>('POST', path, { body, params }),
+  post: <T>(path: string, body?: unknown) => request<T>('POST', path, { body }),
   put: <T>(path: string, body?: unknown) => request<T>('PUT', path, { body }),
   patch: <T>(path: string, body?: unknown) => request<T>('PATCH', path, { body }),
   delete: <T>(path: string) => request<T>('DELETE', path),
 
   /** Downloads a CSV that needs the session token. */
   async download(path: string) {
-    const response = await fetch(url(path), { headers: { Authorization: `Bearer ${tokenStore.get()}` } })
-    if (!response.ok) throw new ApiError(response.status, 'No se pudo generar el archivo')
-    const blob = await response.blob()
-    const href = URL.createObjectURL(blob)
+    const response = await send('GET', path)
+    const href = URL.createObjectURL(await response.blob())
     const name = /filename="([^"]+)"/.exec(response.headers.get('Content-Disposition') ?? '')?.[1] ?? 'informe.csv'
     const a = document.createElement('a')
     a.href = href

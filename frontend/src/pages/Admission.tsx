@@ -1,13 +1,14 @@
-import { ActionIcon, Alert, Button, Checkbox, Group, NumberInput, Select, SimpleGrid, Stack, Text, Textarea,
+import { Alert, Button, Checkbox, Group, NumberInput, Select, SimpleGrid, Stack, Text, Textarea,
   TextInput } from '@mantine/core'
 import { DateInput } from '@mantine/dates'
-import { IconPlus, IconTrash } from '@tabler/icons-react'
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { useAction } from '../action'
 import { api } from '../api'
-import { PageHeader, Sheet, useAction } from '../components'
-import { isoDay } from '../format'
+import { PageHeader, Sheet } from '../components'
+import { isoDay, today } from '../format'
+import MedicationRows from '../MedicationRows'
 import type { Diet, Medication, Physician, Resident, Room } from '../types'
 
 /** CUN "Alojar residente" / CUS "Registrar nuevo residente" (RSW 1.1.1 to 1.1.6). */
@@ -32,6 +33,7 @@ export default function Admission() {
 
   const save = useAction(() => api.post<Resident>('/residents', {
     ...person,
+    dni: person.dni.replace(/[.\s]/g, ''),
     birthDate: birthDate ? isoDay(birthDate) : null,
     roomId: roomId ? Number(roomId) : null,
     physicianId: physicianId ? Number(physicianId) : null,
@@ -65,7 +67,7 @@ export default function Admission() {
             <TextInput label="Apellido" required value={person.lastName} onChange={set('lastName')} />
             <TextInput label="DNI" required value={person.dni} onChange={set('dni')} inputMode="numeric" description="Sin puntos" />
             <DateInput label="Fecha de nacimiento" required value={birthDate} onChange={setBirthDate} valueFormat="DD/MM/YYYY"
-              maxDate={new Date()} defaultLevel="decade" />
+              maxDate={today()} defaultLevel="decade" />
             <TextInput label="Teléfono" value={person.phone} onChange={set('phone')} />
             <TextInput label="Domicilio anterior" value={person.address} onChange={set('address')} />
             <TextInput label="Contacto de emergencia" required placeholder="Hija: Ana Pérez" value={person.emergencyContact} onChange={set('emergencyContact')} />
@@ -98,22 +100,7 @@ export default function Admission() {
             onChange={(e) => setDocs({ ...docs, takesNoMedication: e.currentTarget.checked })} />
           {!docs.takesNoMedication && (
             <Stack gap="xs">
-              {meds.map((m, i) => (
-                <Group key={i} gap="xs" wrap="nowrap" align="flex-end">
-                  <TextInput label={i === 0 ? 'Medicamento' : undefined} placeholder="Enalapril" value={m.name} style={{ flex: 2 }}
-                    onChange={(e) => setMeds(meds.map((x, j) => (j === i ? { ...x, name: e.currentTarget.value } : x)))} />
-                  <TextInput label={i === 0 ? 'Dosis' : undefined} placeholder="10 mg" value={m.dose} style={{ flex: 1 }}
-                    onChange={(e) => setMeds(meds.map((x, j) => (j === i ? { ...x, dose: e.currentTarget.value } : x)))} />
-                  <TextInput label={i === 0 ? 'Horario' : undefined} placeholder="8 y 20 h" value={m.schedule} style={{ flex: 1 }}
-                    onChange={(e) => setMeds(meds.map((x, j) => (j === i ? { ...x, schedule: e.currentTarget.value } : x)))} />
-                  <ActionIcon variant="subtle" color="cardio" size="lg" aria-label="Quitar medicamento"
-                    onClick={() => setMeds(meds.filter((_, j) => j !== i))} disabled={meds.length === 1}>
-                    <IconTrash size={16} />
-                  </ActionIcon>
-                </Group>
-              ))}
-              <Button variant="subtle" size="xs" w="fit-content" leftSection={<IconPlus size={14} />}
-                onClick={() => setMeds([...meds, { name: '', dose: '', schedule: '' }])}>Agregar medicamento</Button>
+              <MedicationRows value={meds} onChange={setMeds} />
             </Stack>
           )}
         </Sheet>

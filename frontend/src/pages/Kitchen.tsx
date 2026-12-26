@@ -2,17 +2,17 @@ import { Badge, Checkbox, Group, Select, SimpleGrid, Stack, Table, Text, TextInp
 import { DateInput } from '@mantine/dates'
 import { useDebouncedValue } from '@mantine/hooks'
 import { IconAlertTriangle, IconSearch } from '@tabler/icons-react'
-import { useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import dayjs from 'dayjs'
 import { useState } from 'react'
 import { api } from '../api'
-import { Empty, PageHeader, Sheet } from '../components'
-import { isoDay, MEAL_LABEL, MEALS } from '../format'
+import { Columns, Empty, PageHeader, Sheet } from '../components'
+import { MEAL_LABEL, MEALS, today } from '../format'
 import type { Diet, KitchenBoard } from '../types'
 
 /** RU4: what to cook for whom. Diets and restrictions only, never clinical data. */
 export default function Kitchen() {
-  const [day, setDay] = useState<string | null>(isoDay(new Date()))
+  const [day, setDay] = useState<string | null>(today())
   const [q, setQ] = useState('')
   const [term] = useDebouncedValue(q, 250)
   const [dietId, setDietId] = useState<string | null>(null)
@@ -21,6 +21,7 @@ export default function Kitchen() {
   const board = useQuery({
     queryKey: ['kitchen', day, term, dietId, specialOnly],
     queryFn: () => api.get<KitchenBoard>('/kitchen', { day, q: term, dietId, specialOnly }),
+    placeholderData: keepPreviousData,
   })
   const b = board.data
   const counts = new Map<string, number>()
@@ -37,7 +38,7 @@ export default function Kitchen() {
       )}
       <Stack gap="lg">
         <Sheet title="Menú por dieta">
-          {!b || b.menus.length === 0 ? <Empty>No hay menús cargados para este día.</Empty> : (
+          {!b ? null : b.menus.length === 0 ? <Empty>No hay menús cargados para este día.</Empty> : (
             <Table.ScrollContainer minWidth={760}>
               <Table>
                 <Table.Thead>
@@ -65,22 +66,17 @@ export default function Kitchen() {
             <Select label="Dieta" clearable placeholder="Todas" data={(diets.data ?? []).map((d) => ({ value: String(d.id), label: d.name }))} value={dietId} onChange={setDietId} />
             <Checkbox label="Solo necesidades especiales" mt={30} checked={specialOnly} onChange={(e) => setSpecialOnly(e.currentTarget.checked)} />
           </SimpleGrid>
-          <Table.ScrollContainer minWidth={700}>
-            <Table>
-              <Table.Thead><Table.Tr><Table.Th>Hab.</Table.Th><Table.Th>Residente</Table.Th><Table.Th>Dieta</Table.Th><Table.Th>Restricciones</Table.Th><Table.Th>Objetivo</Table.Th></Table.Tr></Table.Thead>
-              <Table.Tbody>
-                {(b?.residents ?? []).map((r) => (
-                  <Table.Tr key={r.residentId}>
-                    <Table.Td fw={700}>{r.room}</Table.Td>
-                    <Table.Td>{r.resident}</Table.Td>
-                    <Table.Td>{r.diet} {r.special && <Badge size="xs" color="marigold" variant="light">especial</Badge>}</Table.Td>
-                    <Table.Td><Text size="sm">{r.restrictions ?? '—'}</Text></Table.Td>
-                    <Table.Td><Text size="sm" c="slate.7">{r.objective ?? '—'}</Text></Table.Td>
-                  </Table.Tr>
-                ))}
-              </Table.Tbody>
-            </Table>
-          </Table.ScrollContainer>
+          <Columns minWidth={700} titles={['Hab.', 'Residente', 'Dieta', 'Restricciones', 'Objetivo']}>
+            {(b?.residents ?? []).map((r) => (
+              <Table.Tr key={r.residentId}>
+                <Table.Td fw={700}>{r.room}</Table.Td>
+                <Table.Td>{r.resident}</Table.Td>
+                <Table.Td>{r.diet} {r.special && <Badge size="xs" color="marigold" variant="light">especial</Badge>}</Table.Td>
+                <Table.Td><Text size="sm">{r.restrictions ?? '—'}</Text></Table.Td>
+                <Table.Td><Text size="sm" c="slate.7">{r.objective ?? '—'}</Text></Table.Td>
+              </Table.Tr>
+            ))}
+          </Columns>
           {b && b.residents.length === 0 && <Empty>Nadie coincide con el filtro.</Empty>}
         </Sheet>
       </Stack>

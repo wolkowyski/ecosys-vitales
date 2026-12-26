@@ -3,9 +3,10 @@ import { DateInput } from '@mantine/dates'
 import { useDisclosure } from '@mantine/hooks'
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
+import { useAction } from '../action'
 import { api } from '../api'
-import { Empty, PageHeader, Sheet, useAction } from '../components'
-import { fdate, fdatetime, isoDay, KIND_LABEL, MOVEMENT_LABEL } from '../format'
+import { Columns, PageHeader, Results, Sheet } from '../components'
+import { fdate, fdatetime, isoDay, KIND_LABEL, MOVEMENT_LABEL, plain, today } from '../format'
 import { useSession } from '../session'
 import type { Item, Kind, Movement, ResidentRow } from '../types'
 
@@ -54,6 +55,8 @@ function NewItemModal({ kind, onClose }: { kind: Kind; onClose: () => void }) {
   )
 }
 
+const expired = (item: Item) => item.expiresOn !== null && item.expiresOn < today()
+
 function Stock() {
   const { can, me } = useSession()
   const defaultKind: Kind = me.area === 'KITCHEN' ? 'FOOD' : 'MEDICATION'
@@ -61,9 +64,11 @@ function Stock() {
   const [q, setQ] = useState('')
   const [consuming, setConsuming] = useState<Item | null>(null)
   const [adding, { open, close }] = useDisclosure()
-  const list = useQuery({ queryKey: ['inventory'], queryFn: () => api.get<Item[]>('/inventory') })
+  const list = useQuery({
+    queryKey: ['inventory'], queryFn: () => api.get<Item[]>('/inventory'),
+    select: (all) => all.filter((i) => i.kind === kind && plain(i.name).includes(plain(q))),
+  })
   const manage = can(kind === 'MEDICATION' ? 'inventory.medication' : 'inventory.food')
-  const rows = (list.data ?? []).filter((i) => i.kind === kind && i.name.toLowerCase().includes(q.toLowerCase()))
   return (
     <Sheet pad={false}>
       <Group p="md" gap="md">
@@ -71,26 +76,22 @@ function Stock() {
         <TextInput placeholder="Buscar" value={q} onChange={(e) => setQ(e.currentTarget.value)} aria-label="Buscar artículo" />
         {manage && <Button ml="auto" variant="light" onClick={open}>Agregar artículo</Button>}
       </Group>
-      <Table.ScrollContainer minWidth={700}>
-        <Table>
-          <Table.Thead><Table.Tr><Table.Th>Artículo</Table.Th><Table.Th>Stock</Table.Th><Table.Th>Mínimo</Table.Th><Table.Th>Vence</Table.Th><Table.Th /></Table.Tr></Table.Thead>
-          <Table.Tbody>
-            {rows.map((i) => (
-              <Table.Tr key={i.id}>
-                <Table.Td><Text fw={700} size="sm">{i.name}</Text>{i.details && <Text size="xs" c="slate.6">{i.details}</Text>}</Table.Td>
-                <Table.Td>
-                  <Text span fw={700} c={i.low ? 'cardio.7' : undefined}>{i.quantity}</Text> <Text span size="sm" c="slate.6">{i.unit}</Text>
-                  {i.low && <Badge ml={6} size="sm" color="cardio" variant="light">bajo</Badge>}
-                </Table.Td>
-                <Table.Td>{i.minQuantity}</Table.Td>
-                <Table.Td>{fdate(i.expiresOn)} {i.expiring && <Badge size="sm" color="marigold" variant="light">pronto</Badge>}</Table.Td>
-                <Table.Td>{manage && <Button size="xs" variant="subtle" onClick={() => setConsuming(i)} disabled={i.quantity === 0}>Registrar uso</Button>}</Table.Td>
-              </Table.Tr>
-            ))}
-          </Table.Tbody>
-        </Table>
-      </Table.ScrollContainer>
-      {rows.length === 0 && !list.isLoading && <Empty>No hay artículos.</Empty>}
+      <Results query={list} empty="No hay artículos.">{(rows) => (
+        <Columns minWidth={700} titles={['Artículo', 'Stock', 'Mínimo', 'Vence', '']}>
+          {rows.map((i) => (
+            <Table.Tr key={i.id}>
+              <Table.Td><Text fw={700} size="sm">{i.name}</Text>{i.details && <Text size="xs" c="slate.6">{i.details}</Text>}</Table.Td>
+              <Table.Td>
+                <Text span fw={700} c={i.low ? 'cardio.7' : undefined}>{i.quantity}</Text> <Text span size="sm" c="slate.6">{i.unit}</Text>
+                {i.low && <Badge ml={6} size="sm" color="cardio" variant="light">bajo</Badge>}
+              </Table.Td>
+              <Table.Td>{i.minQuantity}</Table.Td>
+              <Table.Td>{fdate(i.expiresOn)} {i.expiring && <Badge size="sm" color={expired(i) ? 'cardio' : 'marigold'} variant="light">{expired(i) ? 'vencido' : 'pronto'}</Badge>}</Table.Td>
+              <Table.Td>{manage && <Button size="xs" variant="subtle" onClick={() => setConsuming(i)} disabled={i.quantity === 0}>Registrar uso</Button>}</Table.Td>
+            </Table.Tr>
+          ))}
+        </Columns>
+      )}</Results>
       <Modal opened={!!consuming} onClose={() => setConsuming(null)} title={consuming ? `Uso de ${consuming.name}` : ''}>
         {consuming && <ConsumeModal item={consuming} onClose={() => setConsuming(null)} />}
       </Modal>
@@ -105,20 +106,17 @@ function Movements() {
   const list = useQuery({ queryKey: ['movements'], queryFn: () => api.get<Movement[]>('/inventory/movements') })
   return (
     <Sheet pad={false}>
-      <Table.ScrollContainer minWidth={760}>
-        <Table fz="sm">
-          <Table.Thead><Table.Tr><Table.Th>Cuándo</Table.Th><Table.Th>Artículo</Table.Th><Table.Th>Cantidad</Table.Th><Table.Th>Motivo</Table.Th><Table.Th>Residente</Table.Th><Table.Th>Quién</Table.Th></Table.Tr></Table.Thead>
-          <Table.Tbody>
-            {(list.data ?? []).map((m) => (
-              <Table.Tr key={m.id}>
-                <Table.Td>{fdatetime(m.at)}</Table.Td><Table.Td>{m.item}</Table.Td>
-                <Table.Td fw={700} c={m.quantity < 0 ? 'cardio.7' : 'eucalyptus.7'}>{m.quantity > 0 ? `+${m.quantity}` : m.quantity}</Table.Td>
-                <Table.Td>{MOVEMENT_LABEL[m.reason] ?? m.reason}</Table.Td><Table.Td>{m.resident ?? '—'}</Table.Td><Table.Td>{m.user}</Table.Td>
-              </Table.Tr>
-            ))}
-          </Table.Tbody>
-        </Table>
-      </Table.ScrollContainer>
+      <Results query={list} empty="Todavía no hay movimientos.">{(rows) => (
+        <Columns fz="sm" minWidth={760} titles={['Cuándo', 'Artículo', 'Cantidad', 'Motivo', 'Residente', 'Quién']}>
+          {rows.map((m) => (
+            <Table.Tr key={m.id}>
+              <Table.Td>{fdatetime(m.at)}</Table.Td><Table.Td>{m.item}</Table.Td>
+              <Table.Td fw={700} c={m.quantity < 0 ? 'cardio.7' : 'eucalyptus.7'}>{m.quantity > 0 ? `+${m.quantity}` : m.quantity}</Table.Td>
+              <Table.Td>{MOVEMENT_LABEL[m.reason] ?? m.reason}</Table.Td><Table.Td>{m.resident ?? '—'}</Table.Td><Table.Td>{m.user}</Table.Td>
+            </Table.Tr>
+          ))}
+        </Columns>
+      )}</Results>
     </Sheet>
   )
 }

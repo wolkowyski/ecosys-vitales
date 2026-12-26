@@ -1,11 +1,12 @@
-import { Badge, Button, Checkbox, Group, Modal, NumberInput, Stack, Table, Text, Textarea, TextInput } from '@mantine/core'
+import { Badge, Button, Checkbox, Group, Modal, NumberInput, Stack, Table, Text, Textarea, TextInput, UnstyledButton } from '@mantine/core'
 import { useDisclosure } from '@mantine/hooks'
 import { IconChevronLeft, IconChevronRight } from '@tabler/icons-react'
 import { useQuery } from '@tanstack/react-query'
 import dayjs from 'dayjs'
 import { useState } from 'react'
+import { useAction } from '../action'
 import { api } from '../api'
-import { PageHeader, Sheet, useAction } from '../components'
+import { Columns, PageHeader, Sheet } from '../components'
 import { isoDay, MEAL_LABEL, MEALS } from '../format'
 import { useSession } from '../session'
 import type { Diet, Meal, MenuOut } from '../types'
@@ -30,20 +31,17 @@ function Diets() {
   }
   return (
     <Sheet title="Tipos de alimentación" aside={can('diets.manage') && <Button size="xs" onClick={() => edit()}>Nueva dieta</Button>} pad={false}>
-      <Table>
-        <Table.Thead><Table.Tr><Table.Th>Dieta</Table.Th><Table.Th>Restricciones</Table.Th><Table.Th>Calorías</Table.Th><Table.Th>Residentes</Table.Th><Table.Th /></Table.Tr></Table.Thead>
-        <Table.Tbody>
-          {(diets.data ?? []).map((d) => (
-            <Table.Tr key={d.id}>
-              <Table.Td><Text fw={700} size="sm">{d.name} {d.special && <Badge size="xs" color="marigold" variant="light">especial</Badge>}</Text><Text size="xs" c="slate.6">{d.description}</Text></Table.Td>
-              <Table.Td><Text size="sm">{d.restrictions}</Text></Table.Td>
-              <Table.Td>{d.dailyCalories ?? '—'}</Table.Td>
-              <Table.Td>{d.residents}</Table.Td>
-              <Table.Td>{can('diets.manage') && <Button size="xs" variant="subtle" onClick={() => edit(d)}>Editar</Button>}</Table.Td>
-            </Table.Tr>
-          ))}
-        </Table.Tbody>
-      </Table>
+      <Columns minWidth={640} titles={['Dieta', 'Restricciones', 'Calorías', 'Residentes', '']}>
+        {(diets.data ?? []).map((d) => (
+          <Table.Tr key={d.id}>
+            <Table.Td><Text fw={700} size="sm">{d.name} {d.special && <Badge size="xs" color="marigold" variant="light">especial</Badge>}</Text><Text size="xs" c="slate.6">{d.description}</Text></Table.Td>
+            <Table.Td><Text size="sm">{d.restrictions}</Text></Table.Td>
+            <Table.Td>{d.dailyCalories ?? '—'}</Table.Td>
+            <Table.Td>{d.residents}</Table.Td>
+            <Table.Td>{can('diets.manage') && <Button size="xs" variant="subtle" onClick={() => edit(d)}>Editar</Button>}</Table.Td>
+          </Table.Tr>
+        ))}
+      </Columns>
       <Modal opened={opened} onClose={close} title={editing ? 'Editar dieta' : 'Nueva dieta'}>
         <Stack>
           <TextInput label="Nombre" required value={form.name} onChange={(e) => setForm({ ...form, name: e.currentTarget.value })} />
@@ -76,7 +74,7 @@ function MenuWeek() {
   const find = (day: string, meal: Meal) => (menus.data ?? []).find((m) => m.dietId === diet?.id && m.day === day && m.meal === meal)
   return (
     <Sheet title="Menú semanal" aside={
-      <Group gap={4}>
+      <Group gap={4} wrap="nowrap">
         <Button size="xs" variant="subtle" onClick={() => setStart(start.subtract(7, 'day'))} aria-label="Semana anterior"><IconChevronLeft size={16} /></Button>
         <Text size="sm">Semana del {start.format('D/M')}</Text>
         <Button size="xs" variant="subtle" onClick={() => setStart(start.add(7, 'day'))} aria-label="Semana siguiente"><IconChevronRight size={16} /></Button>
@@ -96,10 +94,13 @@ function MenuWeek() {
                 <Table.Td fw={700}>{MEAL_LABEL[meal]}</Table.Td>
                 {days.map((d) => {
                   const m = find(isoDay(d), meal)
+                  const dishes = m ? <Text size="sm">{m.dishes}</Text> : <Text size="xs" c="cardio.7">sin cargar</Text>
                   return (
-                    <Table.Td key={d.toString()} style={{ cursor: can('menus.write') ? 'pointer' : undefined, verticalAlign: 'top' }}
-                      onClick={() => can('menus.write') && setCell({ day: isoDay(d), meal, dishes: m?.dishes ?? '', notes: m?.notes ?? '' })}>
-                      {m ? <Text size="sm">{m.dishes}</Text> : <Text size="xs" c="cardio.6">sin cargar</Text>}
+                    <Table.Td key={d.toString()} style={{ verticalAlign: 'top' }}>
+                      {can('menus.write') ? (
+                        <UnstyledButton className="menu-cell" aria-label={`${MEAL_LABEL[meal]} del ${d.format('dddd D')}: ${m?.dishes ?? 'sin cargar'}`}
+                          onClick={() => setCell({ day: isoDay(d), meal, dishes: m?.dishes ?? '', notes: m?.notes ?? '' })}>{dishes}</UnstyledButton>
+                      ) : dishes}
                     </Table.Td>
                   )
                 })}

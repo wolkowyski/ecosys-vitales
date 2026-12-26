@@ -1,8 +1,9 @@
 import { Anchor, Button, Group, Stack, Text } from '@mantine/core'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
+import { useAction } from '../action'
 import { api } from '../api'
-import { Empty, PageHeader, Sheet, useAction } from '../components'
+import { PageHeader, Results, Sheet } from '../components'
 import { fdatetime } from '../format'
 import type { Notification } from '../types'
 
@@ -10,14 +11,12 @@ export default function Notifications() {
   const list = useQuery({ queryKey: ['notifications', 'all'], queryFn: () => api.get<Notification[]>('/notifications', { limit: 200 }) })
   const readAll = useAction(() => api.post('/notifications/read-all'), { invalidate: [['notifications']] })
   const read = useAction((id: number) => api.post(`/notifications/${id}/read`), { invalidate: [['notifications']] })
-  const rows = list.data ?? []
   return (
     <>
       <PageHeader title="Avisos" description="Lo que el sistema te avisó: stock bajo, aprobaciones, ingresos para revisar, turnos de mañana."
-        actions={rows.some((n) => !n.read) && <Button variant="light" onClick={() => readAll.mutate(undefined)}>Marcar todos como leídos</Button>} />
+        actions={list.data?.some((n) => !n.read) && <Button variant="light" onClick={() => readAll.mutate(undefined)}>Marcar todos como leídos</Button>} />
       <Sheet pad={false}>
-        {rows.length === 0 && <Empty>No tenés avisos.</Empty>}
-        {rows.map((n) => (
+        <Results query={list} empty="No tenés avisos.">{(rows) => rows.map((n) => (
           <Group key={n.id} p="md" justify="space-between" wrap="nowrap" align="flex-start"
             style={{ borderBottom: '1px solid var(--vital-line)', background: n.read ? undefined : '#f6faf9' }}>
             <Stack gap={2}>
@@ -26,7 +25,7 @@ export default function Notifications() {
             </Stack>
             <Text size="xs" c="slate.6" style={{ whiteSpace: 'nowrap' }}>{fdatetime(n.createdAt)}</Text>
           </Group>
-        ))}
+        ))}</Results>
       </Sheet>
     </>
   )

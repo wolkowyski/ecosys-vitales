@@ -2,8 +2,9 @@ import { Alert, Button, Code, Group, Image, List, PasswordInput, PinInput, Simpl
 import { useQueryClient } from '@tanstack/react-query'
 import QRCode from 'qrcode'
 import { useState } from 'react'
-import { api } from '../api'
-import { Facts, PageHeader, Sheet, useAction } from '../components'
+import { useAction } from '../action'
+import { api, type LoginResult } from '../api'
+import { Facts, PageHeader, Sheet } from '../components'
 import { useSession } from '../session'
 import type { Me } from '../types'
 
@@ -65,14 +66,13 @@ function SecondFactor() {
 }
 
 export default function Account() {
-  const { me } = useSession()
-  const queryClient = useQueryClient()
+  const { me, renew } = useSession()
   const [current, setCurrent] = useState('')
   const [next, setNext] = useState('')
   const [repeat, setRepeat] = useState('')
-  const change = useAction(() => api.post('/auth/password', { currentPassword: current, newPassword: next }), {
-    success: 'Contraseña cambiada',
-    onSuccess: () => { setCurrent(''); setNext(''); setRepeat(''); queryClient.invalidateQueries({ queryKey: ['me'] }) },
+  const change = useAction(() => api.post<LoginResult>('/auth/password', { currentPassword: current, newPassword: next }), {
+    success: 'Contraseña cambiada. Se cerraron tus otras sesiones.',
+    onSuccess: (r) => { setCurrent(''); setNext(''); setRepeat(''); renew(r.accessToken!) },
   })
   return (
     <>

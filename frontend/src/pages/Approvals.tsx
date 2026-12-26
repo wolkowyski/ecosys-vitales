@@ -1,38 +1,13 @@
-import { Anchor, Button, Group, SegmentedControl, Stack, Table, Text, TextInput } from '@mantine/core'
+import { Anchor, Button, Group, SegmentedControl, Stack, Text, TextInput } from '@mantine/core'
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
+import { useAction } from '../action'
 import { api } from '../api'
-import { Empty, PageHeader, Sheet, useAction } from '../components'
-import { fdatetime, FIELD_LABEL } from '../format'
-import type { ChangeRequest, FieldChange, Medication } from '../types'
-
-function show(value: unknown): string {
-  if (value === null || value === undefined || value === '') return '(vacío)'
-  if (Array.isArray(value)) {
-    return (value as Medication[]).map((m) => `${m.name} ${m.dose} (${m.schedule})`).join('; ') || '(ninguna)'
-  }
-  return String(value)
-}
-
-/** Before/after of each field of a clinical change. */
-export function ChangeList({ changes }: { changes: FieldChange[] }) {
-  return (
-    <Table fz="sm" withRowBorders={false} verticalSpacing={3}>
-      <Table.Tbody>
-        {changes.map((c) => (
-          <Table.Tr key={c.field}>
-            <Table.Td w={150} c="slate.7" valign="top">{FIELD_LABEL[c.field] ?? c.field}</Table.Td>
-            <Table.Td>
-              <div className="diff-before">{show(c.before)}</div>
-              <div className="diff-after">{show(c.after)}</div>
-            </Table.Td>
-          </Table.Tr>
-        ))}
-      </Table.Tbody>
-    </Table>
-  )
-}
+import ChangeList from '../ChangeList'
+import { PageHeader, Results, Sheet } from '../components'
+import { fdatetime } from '../format'
+import type { ChangeRequest } from '../types'
 
 function RequestCard({ r }: { r: ChangeRequest }) {
   const [note, setNote] = useState('')
@@ -70,10 +45,9 @@ export default function Approvals() {
       <SegmentedControl mb="md" value={status} onChange={setStatus} data={[
         { value: 'PENDING', label: 'Pendientes' }, { value: 'APPROVED', label: 'Aprobados' }, { value: 'REJECTED', label: 'Rechazados' },
       ]} />
-      <Stack gap="lg">
-        {(list.data ?? []).length === 0 && !list.isLoading && <Empty>No hay pedidos en esta lista.</Empty>}
-        {(list.data ?? []).map((r) => <RequestCard key={r.id} r={r} />)}
-      </Stack>
+      <Results query={list} empty="No hay pedidos en esta lista.">{(rows) => (
+        <Stack gap="lg">{rows.map((r) => <RequestCard key={r.id} r={r} />)}</Stack>
+      )}</Results>
     </>
   )
 }

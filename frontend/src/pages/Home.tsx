@@ -3,8 +3,8 @@ import { useQuery } from '@tanstack/react-query'
 import dayjs from 'dayjs'
 import { Link } from 'react-router-dom'
 import { api } from '../api'
-import { Empty, PageHeader, Sheet } from '../components'
-import { fago, ftime, initials } from '../format'
+import { PageHeader, Results, Sheet } from '../components'
+import { fago, ftime, initials, isoDay, today } from '../format'
 import { useSession } from '../session'
 import type { Appointment, ChangeRequest, Item, KitchenBoard, Notification, Order, ResidentRow, Room } from '../types'
 
@@ -53,10 +53,9 @@ function BedMap() {
 
 function Approvals() {
   const q = useQuery({ queryKey: ['change-requests'], queryFn: () => api.get<ChangeRequest[]>('/change-requests') })
-  const list = q.data ?? []
   return (
     <Sheet title="Cambios clínicos para aprobar" aside={<Anchor component={Link} to="/aprobaciones" size="sm">Ver todos</Anchor>}>
-      {list.length === 0 ? <Empty>No hay pedidos esperando.</Empty> : (
+      <Results query={q} empty="No hay pedidos esperando.">{(list) => (
         <Stack gap="xs">
           {list.slice(0, 4).map((r) => (
             <Group key={r.id} justify="space-between" wrap="nowrap">
@@ -68,21 +67,20 @@ function Approvals() {
             </Group>
           ))}
         </Stack>
-      )}
+      )}</Results>
     </Sheet>
   )
 }
 
 function TodayAppointments() {
-  const today = dayjs().format('YYYY-MM-DD')
+  const [from, to] = [today(), isoDay(dayjs().add(1, 'day'))]
   const q = useQuery({
-    queryKey: ['appointments', today, today],
-    queryFn: () => api.get<Appointment[]>('/appointments', { from: today, to: dayjs().add(1, 'day').format('YYYY-MM-DD') }),
+    queryKey: ['appointments', from, to], queryFn: () => api.get<Appointment[]>('/appointments', { from, to }),
+    select: (all) => all.filter((a) => a.status === 'SCHEDULED'),
   })
-  const list = (q.data ?? []).filter((a) => a.status === 'SCHEDULED')
   return (
     <Sheet title="Turnos médicos de hoy y mañana" aside={<Anchor component={Link} to="/agenda" size="sm">Agenda</Anchor>}>
-      {list.length === 0 ? <Empty>No hay turnos.</Empty> : (
+      <Results query={q} empty="No hay turnos.">{(list) => (
         <Stack gap={6}>
           {list.map((a) => (
             <Group key={a.id} gap="sm" wrap="nowrap">
@@ -91,7 +89,7 @@ function TodayAppointments() {
             </Group>
           ))}
         </Stack>
-      )}
+      )}</Results>
     </Sheet>
   )
 }
@@ -118,11 +116,13 @@ function KitchenToday() {
 }
 
 function StockAlerts() {
-  const q = useQuery({ queryKey: ['inventory'], queryFn: () => api.get<Item[]>('/inventory') })
-  const items = (q.data ?? []).filter((i) => i.low || i.expiring)
+  const q = useQuery({
+    queryKey: ['inventory'], queryFn: () => api.get<Item[]>('/inventory'),
+    select: (all) => all.filter((i) => i.low || i.expiring),
+  })
   return (
     <Sheet title="Inventario que necesita atención" aside={<Anchor component={Link} to="/inventario" size="sm">Inventario</Anchor>}>
-      {items.length === 0 ? <Empty>Todo el stock está en orden.</Empty> : (
+      <Results query={q} empty="Todo el stock está en orden.">{(items) => (
         <Stack gap={4}>
           {items.slice(0, 8).map((i) => (
             <Group key={i.id} justify="space-between">
@@ -134,17 +134,16 @@ function StockAlerts() {
             </Group>
           ))}
         </Stack>
-      )}
+      )}</Results>
     </Sheet>
   )
 }
 
 function OpenOrders() {
   const q = useQuery({ queryKey: ['orders', 'open'], queryFn: () => api.get<Order[]>('/orders') })
-  const list = q.data ?? []
   return (
     <Sheet title="Pedidos en curso" aside={<Anchor component={Link} to="/pedidos" size="sm">Pedidos</Anchor>}>
-      {list.length === 0 ? <Empty>No hay pedidos abiertos.</Empty> : (
+      <Results query={q} empty="No hay pedidos abiertos.">{(list) => (
         <Stack gap={4}>
           {list.map((o) => (
             <Text key={o.id} size="sm">
@@ -153,17 +152,19 @@ function OpenOrders() {
             </Text>
           ))}
         </Stack>
-      )}
+      )}</Results>
     </Sheet>
   )
 }
 
 function Latest() {
-  const q = useQuery({ queryKey: ['notifications'], queryFn: () => api.get<Notification[]>('/notifications', { limit: 40 }) })
-  const list = (q.data ?? []).filter((n) => !n.read).slice(0, 6)
+  const q = useQuery({
+    queryKey: ['notifications'], queryFn: () => api.get<Notification[]>('/notifications', { limit: 40 }),
+    select: (all) => all.filter((n) => !n.read).slice(0, 6),
+  })
   return (
     <Sheet title="Avisos sin leer" aside={<Anchor component={Link} to="/avisos" size="sm">Todos</Anchor>}>
-      {list.length === 0 ? <Empty>Estás al día.</Empty> : (
+      <Results query={q} empty="Estás al día.">{(list) => (
         <Stack gap="xs">
           {list.map((n) => (
             <Stack key={n.id} gap={0}>
@@ -172,14 +173,14 @@ function Latest() {
             </Stack>
           ))}
         </Stack>
-      )}
+      )}</Results>
     </Sheet>
   )
 }
 
 export default function Home() {
   const { me, can } = useSession()
-  const hour = new Date().getHours()
+  const hour = dayjs().hour()
   const hello = hour < 12 ? 'Buen día' : hour < 20 ? 'Buenas tardes' : 'Buenas noches'
   const firstName = me.fullName.replace(/^(Dr\.|Dra\.|Lic\.)\s*/, '').split(' ')[0]
   return (

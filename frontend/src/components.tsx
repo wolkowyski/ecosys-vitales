@@ -1,6 +1,5 @@
-import { Badge, Group, Stack, Text, Title } from '@mantine/core'
-import { notifications } from '@mantine/notifications'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { Badge, Group, Stack, Table, Text, Title, type TableProps } from '@mantine/core'
+import type { UseQueryResult } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 
 /** The brand mark: a pulse line drawn inside a rounded square. */
@@ -57,6 +56,27 @@ export function Empty({ children }: { children: ReactNode }) {
   return <Text c="slate.6" ta="center" py="lg">{children}</Text>
 }
 
+/** The rows of a query, or why there are none: an error must not look like an empty list. */
+export function Results<T>({ query, empty, children }: {
+  query: UseQueryResult<T[]>; empty: string; children: (rows: T[]) => ReactNode
+}) {
+  if (query.error) return <Empty>No se pudo cargar: {query.error.message}</Empty>
+  if (!query.data) return null
+  return query.data.length > 0 ? children(query.data) : <Empty>{empty}</Empty>
+}
+
+/** A table with its titles, that scrolls sideways where it does not fit. */
+export function Columns({ titles, minWidth, children, ...table }: { titles: string[]; minWidth: number; children: ReactNode } & TableProps) {
+  return (
+    <Table.ScrollContainer minWidth={minWidth}>
+      <Table {...table}>
+        <Table.Thead><Table.Tr>{titles.map((title, i) => <Table.Th key={i}>{title}</Table.Th>)}</Table.Tr></Table.Thead>
+        <Table.Tbody>{children}</Table.Tbody>
+      </Table>
+    </Table.ScrollContainer>
+  )
+}
+
 export function StatusBadge({ map, value }: { map: Record<string, { label: string; color: string }>; value: string }) {
   const item = map[value] ?? { label: value, color: 'slate' }
   return <Badge color={item.color} variant="light">{item.label}</Badge>
@@ -65,32 +85,13 @@ export function StatusBadge({ map, value }: { map: Record<string, { label: strin
 /** Label/value pairs, used in the resident file. */
 export function Facts({ items }: { items: [string, ReactNode][] }) {
   return (
-    <dl style={{ display: 'grid', gridTemplateColumns: 'minmax(140px, max-content) 1fr', gap: '6px 18px', margin: 0 }}>
+    <dl style={{ display: 'grid', gridTemplateColumns: 'minmax(120px, max-content) minmax(0, 1fr)', gap: '6px 18px', margin: 0 }}>
       {items.map(([label, value]) => (
         <div key={label} style={{ display: 'contents' }}>
           <dt><Text c="slate.7" size="sm">{label}</Text></dt>
-          <dd style={{ margin: 0 }}><Text size="sm">{value || '—'}</Text></dd>
+          <dd style={{ margin: 0, overflowWrap: 'anywhere' }}><Text size="sm">{value || '—'}</Text></dd>
         </div>
       ))}
     </dl>
   )
-}
-
-/** Runs a request, shows a success or error toast and refreshes the given queries. */
-export function useAction<TVars, TResult>(fn: (vars: TVars) => Promise<TResult>, options: {
-  success?: string | ((result: TResult) => string)
-  invalidate?: string[][]
-  onSuccess?: (result: TResult) => void
-} = {}) {
-  const queryClient = useQueryClient()
-  return useMutation({
-    mutationFn: fn,
-    onSuccess: (result) => {
-      options.invalidate?.forEach((key) => queryClient.invalidateQueries({ queryKey: key }))
-      const message = typeof options.success === 'function' ? options.success(result) : options.success
-      if (message) notifications.show({ color: 'eucalyptus', message })
-      options.onSuccess?.(result)
-    },
-    onError: (error: Error) => notifications.show({ color: 'cardio', title: 'No se pudo completar', message: error.message }),
-  })
 }
