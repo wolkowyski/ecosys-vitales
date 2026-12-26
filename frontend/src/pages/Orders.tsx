@@ -87,7 +87,7 @@ function OrderLines({ o }: { o: Order }) {
   const sent = o.status === 'SENT'
   const mark = useAction(({ lineId, obtained }: { lineId: number; obtained: boolean }) => api.patch(`/orders/${o.id}/lines/${lineId}`, { obtained }), REFRESH)
   return (
-    <Columns fz="sm" minWidth={460} titles={['Artículo', 'Cantidad', 'Stock actual', 'Precio', ...(sent ? ['¿Se obtuvo?'] : [])]}>
+    <Columns fz="sm" minWidth={380} titles={['Artículo', 'Cantidad', 'Stock actual', 'Precio', ...(sent ? ['¿Se obtuvo?'] : [])]}>
       {o.lines.map((l) => (
         <Table.Tr key={l.id}>
           <Table.Td>{l.item}</Table.Td><Table.Td>{l.quantity} {l.unit}</Table.Td><Table.Td>{l.stock}</Table.Td>

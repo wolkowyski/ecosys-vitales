@@ -65,16 +65,15 @@ export function Results<T>({ query, empty, children }: {
   return query.data.length > 0 ? children(query.data) : <Empty>{empty}</Empty>
 }
 
-/** A table with its titles, that scrolls sideways where it does not fit. */
-export function Columns({ titles, minWidth, children, ...table }: { titles: string[]; minWidth: number; children: ReactNode } & TableProps) {
-  return (
-    <Table.ScrollContainer minWidth={minWidth}>
-      <Table {...table}>
-        <Table.Thead><Table.Tr>{titles.map((title, i) => <Table.Th key={i}>{title}</Table.Th>)}</Table.Tr></Table.Thead>
-        <Table.Tbody>{children}</Table.Tbody>
-      </Table>
-    </Table.ScrollContainer>
+/** A table with its titles. Narrower than `minWidth` it scrolls sideways; without one, on a phone each row becomes a few lines. */
+export function Columns({ titles, minWidth, children, ...props }: { titles: string[]; minWidth?: number; children: ReactNode } & TableProps) {
+  const table = (
+    <Table {...props} className={minWidth ? undefined : 'stacks'}>
+      <Table.Thead><Table.Tr>{titles.map((title, i) => <Table.Th key={i}>{title}</Table.Th>)}</Table.Tr></Table.Thead>
+      <Table.Tbody>{children}</Table.Tbody>
+    </Table>
   )
+  return minWidth ? <Table.ScrollContainer minWidth={minWidth}>{table}</Table.ScrollContainer> : table
 }
 
 export function StatusBadge({ map, value }: { map: Record<string, { label: string; color: string }>; value: string }) {

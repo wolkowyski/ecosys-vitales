@@ -67,7 +67,7 @@ function Waitlist() {
   return (
     <Sheet title="Lista de espera" aside={can('residents.write') && <Button size="xs" onClick={open}>Anotar</Button>}>
       <Results query={list} empty="No hay nadie esperando una cama.">{(rows) => (
-        <Columns minWidth={620} titles={['Persona', 'Contacto', 'Notas', 'Anotado', '']}>
+        <Columns titles={['Persona', 'Contacto', 'Notas', 'Anotado', '']}>
           {rows.map((w) => (
             <Table.Tr key={w.id}>
               <Table.Td fw={700}>{w.fullName}</Table.Td><Table.Td>{w.contact}</Table.Td><Table.Td>{w.notes}</Table.Td>

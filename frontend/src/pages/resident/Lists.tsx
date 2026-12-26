@@ -10,7 +10,7 @@ export function AppointmentsTab({ residentId }: { residentId: number }) {
   return (
     <Sheet title="Turnos médicos">
       <Results query={list} empty="No tiene turnos registrados.">{(rows) => (
-        <Columns fz="sm" minWidth={560} titles={['Fecha', 'Motivo', 'Médico', 'Estado', 'Notas']}>
+        <Columns fz="sm" titles={['Fecha', 'Motivo', 'Médico', 'Estado', 'Notas']}>
           {rows.map((a) => (
             <Table.Tr key={a.id}>
               <Table.Td>{fdatetime(a.startsAt)}</Table.Td><Table.Td>{a.reason}</Table.Td><Table.Td>{a.physician ?? '—'}</Table.Td>

@@ -23,7 +23,7 @@ export default function DietTab({ r }: { r: Resident }) {
     <SimpleGrid cols={{ base: 1, md: 2 }} spacing="lg">
       <Sheet title="Historial de alimentación">
         <Results query={history} empty="Todavía no tiene una dieta asignada.">{(rows) => (
-          <Columns fz="sm" minWidth={400} titles={['Dieta', 'Desde', 'Hasta', 'Objetivo']}>
+          <Columns fz="sm" minWidth={360} titles={['Dieta', 'Desde', 'Hasta', 'Objetivo']}>
             {rows.map((h) => (
               <Table.Tr key={h.id}>
                 <Table.Td fw={600}>{h.diet}</Table.Td><Table.Td>{fdate(h.startDate)}</Table.Td>

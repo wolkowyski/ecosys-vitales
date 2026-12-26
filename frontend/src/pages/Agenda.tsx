@@ -64,8 +64,8 @@ function Appointments() {
         {[...byDay.entries()].map(([day, items]) => (
           <div key={day}>
             <Text fw={800} mb={4}>{dayjs(day).format('dddd D [de] MMMM')}</Text>
-            <Table fz="sm">
-              <Table.Tbody className="stacks">
+            <Table fz="sm" className="stacks">
+              <Table.Tbody>
                 {items.map((a) => (
                   <Table.Tr key={a.id}>
                     <Table.Td w={70} fw={700}>{ftime(a.startsAt)}</Table.Td>
