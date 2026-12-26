@@ -27,6 +27,7 @@ public record ClinicalData(
     public record Medication(@NotBlank @Size(max = 120) String name, @NotBlank @Size(max = 60) String dose,
                              @NotBlank @Size(max = 120) String schedule) {}
 
+    public static final ClinicalData EMPTY = new ClinicalData(null, null, null, null, null, null, List.of());
     public static final List<String> SENSITIVE = List.of("bloodType", "diagnoses", "allergies", "medications");
 
     public ClinicalData {

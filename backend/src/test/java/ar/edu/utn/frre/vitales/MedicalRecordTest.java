@@ -2,6 +2,7 @@ package ar.edu.utn.frre.vitales;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.List;
 import java.util.Map;
 
 import org.junit.jupiter.api.Test;
@@ -122,7 +123,38 @@ class MedicalRecordTest extends ApiTest {
         assertThat(ok.get("author").asString()).isEqualTo("Diego Maidana");
     }
 
-    private static java.util.List<String> texts2(JsonNode array) {
+    private static List<String> texts2(JsonNode array) {
         return array.valueStream().map(JsonNode::asString).toList();
+    }
+
+    /** Asks for a change of allergies as the nurse; returns the id of the request. */
+    private long request(long resident, String allergies, String reason) {
+        JsonNode record = get("enfermero3", "/api/residents/" + resident + "/record").body();
+        return put("enfermero3", "/api/residents/" + resident + "/record",
+                edit(record, reason, Map.of("allergies", allergies))).get("pendingRequestId").asLong();
+    }
+
+    @Test
+    void aRequestIsApprovedOrRejectedButNeverBoth() {
+        long id = myResident();
+        for (int i = 0; i < 5; i++) {
+            long request = request(id, "Alergia " + i, "Prueba");
+            List<Integer> statuses = atOnce(List.of(
+                    () -> post("jefa", "/api/change-requests/" + request + "/approve", Map.of()).status(),
+                    () -> post("gerente", "/api/change-requests/" + request + "/reject", Map.of()).status()));
+            assertThat(statuses).containsExactlyInAnyOrder(200, 409);
+        }
+    }
+
+    @Test
+    void aDecidedRequestStillShowsWhatItChanged() {
+        long id = myResident();
+        long request = request(id, "Látex", "m".repeat(300)); // the longest reason fits in the history too
+        assertThat(post("jefa", "/api/change-requests/" + request + "/approve", Map.of()).status()).isEqualTo(200);
+        JsonNode approved = get("jefa", "/api/change-requests?status=APPROVED").body().valueStream()
+                .filter(r -> r.get("id").asLong() == request).findFirst().orElseThrow();
+        assertThat(texts(approved.get("changes"), "field")).containsExactly("allergies");
+        assertThat(texts(approved.get("changes"), "after")).containsExactly("Látex");
+        assertThat(texts(approved.get("changes"), "before")).doesNotContain("Látex");
     }
 }
