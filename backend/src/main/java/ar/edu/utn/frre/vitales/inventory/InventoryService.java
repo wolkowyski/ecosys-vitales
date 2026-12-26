@@ -1,11 +1,20 @@
 package ar.edu.utn.frre.vitales.inventory;
 
 import java.math.BigDecimal;
+import java.text.NumberFormat;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+
+import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.Digits;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -39,8 +48,12 @@ import ar.edu.utn.frre.vitales.users.AppUser;
 @Service
 public class InventoryService {
 
-    public record LineIn(Long itemId, int quantity) {}
-    public record PriceIn(Long lineId, BigDecimal unitPrice) {}
+    /** Far above any real purchase, and low enough for a sum of them to fit in the column. */
+    static final int MAX_UNITS = 1_000_000;
+
+    public record LineIn(@NotNull Long itemId, @Positive @Max(MAX_UNITS) int quantity) {}
+    public record PriceIn(@NotNull Long lineId,
+                          @NotNull @DecimalMin("0") @Digits(integer = 10, fraction = 2) BigDecimal unitPrice) {}
 
     private final InventoryRepositories.Items items;
     private final InventoryRepositories.Movements movements;
@@ -66,8 +79,7 @@ public class InventoryService {
 
     /** Which inventory a user can change: nursing staff the medication, kitchen staff the food. */
     public static void requireKind(AppUser user, Kind kind) {
-        boolean ok = kind == Kind.MEDICATION ? user.can("inventory.medication") : user.can("inventory.food");
-        if (!ok) {
+        if (!user.can(kind == Kind.MEDICATION ? "inventory.medication" : "inventory.food")) {
             throw ApiException.forbidden(kind == Kind.MEDICATION ? "Solo enfermería maneja los medicamentos"
                     : "Solo cocina maneja los alimentos");
         }
@@ -98,9 +110,6 @@ public class InventoryService {
      */
     @Transactional
     public Item consume(AppUser user, Long itemId, int quantity, Long residentId, String notes) {
-        if (quantity <= 0) {
-            throw ApiException.invalid("La cantidad debe ser mayor que cero");
-        }
         Item item = items.lock(itemId).orElseThrow(() -> ApiException.notFound("Artículo"));
         requireKind(user, item.getKind());
         if (residentId != null) {
@@ -114,29 +123,29 @@ public class InventoryService {
         item.change(-quantity, now);
         movements.save(new Movement(item.getId(), now, -quantity, Movement.Reason.CONSUMPTION, residentId,
                 user.getId(), notes));
-        audit.record(user.getId(), "consume", "inventory_item", item.getId(),
-                Map.of("quantity", quantity, "resident_id", residentId == null ? 0 : residentId));
+        audit.record(user.getId(), "consume", "inventory_item", item.getId(), residentId == null
+                ? Map.of("quantity", quantity) : Map.of("quantity", quantity, "resident_id", residentId));
+        warnIfLow(item);
+        return item;
+    }
+
+    /** Tells the head of the area, once a day for each item. */
+    @Transactional
+    public void warnIfLow(Item item) {
         if (item.low()) {
-            List<Role> roles = item.getKind() == Kind.MEDICATION ? List.of(Role.HEAD_NURSE) : List.of(Role.HEAD_COOK);
-            notifications.toRoles(roles, "low_stock", "Stock bajo: " + item.getName(),
+            notifications.toRolesOnce(List.of(item.getKind().head()), "low_stock", "Stock bajo: " + item.getName(),
                     "Quedan " + item.getQuantity() + " " + item.getUnit() + " (mínimo " + item.getMinQuantity() + ").",
                     "/inventario", "low_stock:" + item.getId() + ":" + LocalDate.now(clock));
         }
-        return item;
     }
 
     /** CUS "Solicitar pedido de medicamentos" (jefa de enfermería) and its food equivalent (jefe de cocina). */
     @Transactional
     public PurchaseOrder request(AppUser user, Kind kind, PurchaseOrder.Priority priority, String notes,
                                  List<LineIn> lines) {
-        boolean allowed = (kind == Kind.MEDICATION && user.getRole() == Role.HEAD_NURSE)
-                || (kind == Kind.FOOD && user.getRole() == Role.HEAD_COOK);
-        if (!allowed) {
+        if (user.getRole() != kind.head()) {
             throw ApiException.forbidden(kind == Kind.MEDICATION ? "Los pedidos de medicamentos los hace la jefa de enfermería"
                     : "Los pedidos de alimentos los hace el jefe de cocina");
-        }
-        if (lines == null || lines.isEmpty()) {
-            throw ApiException.invalid("El pedido tiene que tener al menos un artículo");
         }
         PurchaseOrder order = new PurchaseOrder(kind, priority, notes, user.getId(), clock.instant());
         for (LineIn line : lines) {
@@ -144,16 +153,13 @@ public class InventoryService {
             if (item.getKind() != kind) {
                 throw ApiException.invalid(item.getName() + " no es del tipo del pedido");
             }
-            if (line.quantity() <= 0) {
-                throw ApiException.invalid("Las cantidades deben ser mayores que cero");
-            }
             order.addLine(item, line.quantity());
         }
         orders.save(order);
         notifications.toRoles(List.of(Role.ADMINISTRATIVE), "order_request",
                 (priority == PurchaseOrder.Priority.URGENT ? "URGENTE: " : "") + "Pedido de "
-                        + (kind == Kind.MEDICATION ? "medicamentos" : "alimentos") + " #" + order.getId(),
-                user.getFullName() + " pidió " + order.getLines().size() + " artículo(s).", "/pedidos", null);
+                        + kind.label() + " #" + order.getId(),
+                user.getFullName() + " pidió " + order.getLines().size() + " artículo(s).", "/pedidos");
         audit.record(user.getId(), "request", "purchase_order", order.getId(),
                 Map.of("kind", kind, "priority", priority, "lines", order.getLines().size()));
         return order;
@@ -166,17 +172,15 @@ public class InventoryService {
         expect(order, Status.REQUESTED);
         Supplier supplier = suppliers.findById(supplierId).orElseThrow(() -> ApiException.notFound("Proveedor"));
         if (supplier.getKind() != order.getKind()) {
-            throw ApiException.invalid("El proveedor no vende " + (order.getKind() == Kind.MEDICATION
-                    ? "medicamentos" : "alimentos"));
+            throw ApiException.invalid("El proveedor no vende " + order.getKind().label());
         }
         order.setSupplier(supplier);
         for (PriceIn price : prices == null ? List.<PriceIn>of() : prices) {
-            order.getLines().stream().filter(l -> l.getId().equals(price.lineId())).findFirst()
-                    .orElseThrow(() -> ApiException.notFound("Línea del pedido")).setUnitPrice(price.unitPrice());
+            line(order, price.lineId()).setUnitPrice(price.unitPrice());
         }
         order.setStatus(Status.PENDING_APPROVAL);
         notifications.toRoles(List.of(Role.MANAGER), "order_approval", "Pedido #" + order.getId() + " para aprobar",
-                supplier.getName() + ", total estimado $ " + order.total(), "/pedidos", null);
+                supplier.getName() + ", total estimado " + money(order.total()), "/pedidos");
         audit.record(user.getId(), "process", "purchase_order", order.getId(),
                 Map.of("supplier", supplier.getName(), "total", order.total()));
         return order;
@@ -188,8 +192,8 @@ public class InventoryService {
         expect(order, Status.PENDING_APPROVAL);
         order.decide(approve ? Status.APPROVED : Status.REJECTED, user.getId(), clock.instant(), note);
         String title = "Pedido #" + order.getId() + (approve ? " aprobado" : " rechazado");
-        notifications.toUser(order.getRequestedBy(), "order_decision", title, note, "/pedidos", null);
-        notifications.toRoles(List.of(Role.ADMINISTRATIVE), "order_decision", title, note, "/pedidos", null);
+        notifications.toUser(order.getRequestedBy(), "order_decision", title, note, "/pedidos");
+        notifications.toRoles(List.of(Role.ADMINISTRATIVE), "order_decision", title, note, "/pedidos");
         audit.record(user.getId(), approve ? "approve" : "reject", "purchase_order", order.getId(),
                 Map.of("note", note == null ? "" : note));
         return order;
@@ -207,25 +211,24 @@ public class InventoryService {
     /** RSW 1.8.2: mark one line of the shopping list as obtained or not obtained. */
     @Transactional
     public PurchaseOrder markLine(AppUser user, Long orderId, Long lineId, Boolean obtained) {
-        PurchaseOrder order = orders.lock(orderId).orElseThrow(() -> ApiException.notFound("Pedido"));
-        expect(order, Status.SENT);
-        OrderLine line = order.getLines().stream().filter(l -> l.getId().equals(lineId)).findFirst()
-                .orElseThrow(() -> ApiException.notFound("Línea del pedido"));
-        line.setObtained(obtained);
+        PurchaseOrder order = arrived(user, orderId);
+        line(order, lineId).setObtained(obtained);
         return order;
     }
 
     /** Closes the order: the obtained lines enter the inventory. */
     @Transactional
     public PurchaseOrder receive(AppUser user, Long orderId) {
-        PurchaseOrder order = orders.lock(orderId).orElseThrow(() -> ApiException.notFound("Pedido"));
-        expect(order, Status.SENT);
+        PurchaseOrder order = arrived(user, orderId);
         if (order.getLines().stream().anyMatch(l -> l.getObtained() == null)) {
             throw ApiException.invalid("Marcá cada artículo como obtenido o no obtenido antes de cerrar el pedido");
         }
         Instant now = clock.instant();
         int units = 0;
-        for (OrderLine line : order.getLines()) {
+        // Always in the same order, so two orders with the same items do not wait for each other.
+        List<OrderLine> lines = order.getLines().stream()
+                .sorted(Comparator.comparing(l -> l.getItem().getId())).toList();
+        for (OrderLine line : lines) {
             if (Boolean.TRUE.equals(line.getObtained())) {
                 Item item = items.lock(line.getItem().getId()).orElseThrow();
                 item.change(line.getQuantity(), now);
@@ -238,16 +241,35 @@ public class InventoryService {
         order.setReceivedAt(now);
         long missing = order.getLines().stream().filter(l -> Boolean.FALSE.equals(l.getObtained())).count();
         notifications.toUser(order.getRequestedBy(), "order_received", "Llegó el pedido #" + order.getId(),
-                units + " unidades ingresaron al inventario" + (missing > 0 ? "; " + missing + " artículo(s) no se consiguieron" : "")
-                        + ".", "/pedidos", null);
+                units + " unidades ingresaron al inventario"
+                        + (missing > 0 ? "; " + missing + " artículo(s) no se consiguieron." : "."), "/pedidos");
         audit.record(user.getId(), "receive", "purchase_order", order.getId(), Map.of("units", units, "missing", missing));
         return order;
     }
 
+    /** An order that is on its way: administration receives them all and each head only the ones of their area. */
+    private PurchaseOrder arrived(AppUser user, Long orderId) {
+        PurchaseOrder order = orders.lock(orderId).orElseThrow(() -> ApiException.notFound("Pedido"));
+        if (!user.can("orders.process")) {
+            requireKind(user, order.getKind());
+        }
+        expect(order, Status.SENT);
+        return order;
+    }
+
+    private static OrderLine line(PurchaseOrder order, Long lineId) {
+        return order.getLines().stream().filter(l -> l.getId().equals(lineId)).findFirst()
+                .orElseThrow(() -> ApiException.notFound("Línea del pedido"));
+    }
+
+    private static String money(BigDecimal amount) {
+        return NumberFormat.getCurrencyInstance(Locale.of("es", "AR")).format(amount);
+    }
+
     private static void expect(PurchaseOrder order, Status status) {
         if (order.getStatus() != status) {
-            throw ApiException.conflict("El pedido #" + order.getId() + " no está en el paso correcto (está "
-                    + order.getStatus() + ")");
+            throw ApiException.conflict("El pedido #" + order.getId() + " no está en el paso correcto (estado: "
+                    + order.getStatus().label() + ")");
         }
     }
 }

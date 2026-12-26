@@ -6,9 +6,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Callable;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
 
 import org.junit.jupiter.api.Test;
 
@@ -58,26 +55,18 @@ class InventoryOrdersTest extends ApiTest {
      * exactly ten succeed and the stock never goes below zero.
      */
     @Test
-    void concurrentConsumptionNeverOversells() throws Exception {
+    void concurrentConsumptionNeverOversells() {
         long med = newItem("jefa", "MEDICATION", "Paracetamol 500 mg (concurrencia)", 10, 0);
         token("enfermero");
         token("enfermera");
-        ExecutorService pool = Executors.newFixedThreadPool(8);
-        try {
-            List<Callable<Integer>> calls = new ArrayList<>();
-            for (int i = 0; i < 20; i++) {
-                String user = i % 2 == 0 ? "enfermero" : "enfermera";
-                calls.add(() -> post(user, "/api/inventory/" + med + "/consume", Map.of("quantity", 1)).status());
-            }
-            List<Integer> statuses = new ArrayList<>();
-            for (Future<Integer> f : pool.invokeAll(calls)) {
-                statuses.add(f.get());
-            }
-            assertThat(statuses.stream().filter(s -> s == 200).count()).isEqualTo(10);
-            assertThat(statuses.stream().filter(s -> s == 409).count()).isEqualTo(10);
-        } finally {
-            pool.shutdown();
+        List<Callable<Integer>> calls = new ArrayList<>();
+        for (int i = 0; i < 20; i++) {
+            String user = i % 2 == 0 ? "enfermero" : "enfermera";
+            calls.add(() -> post(user, "/api/inventory/" + med + "/consume", Map.of("quantity", 1)).status());
         }
+        List<Integer> statuses = atOnce(calls);
+        assertThat(statuses.stream().filter(s -> s == 200).count()).isEqualTo(10);
+        assertThat(statuses.stream().filter(s -> s == 409).count()).isEqualTo(10);
         assertThat(quantity("jefa", med)).isZero();
         long consumed = get("jefa", "/api/inventory/movements?itemId=" + med).body().valueStream()
                 .filter(m -> m.get("item").asString().contains("concurrencia"))
@@ -137,5 +126,43 @@ class InventoryOrdersTest extends ApiTest {
         assertThat(quantity("jefa", item)).isEqualTo(45);
         assertThat(quantity("jefa", other)).isEqualTo(5);
         assertThat(texts(get("jefa", "/api/notifications").body(), "title")).contains("Llegó el pedido #" + id);
+    }
+
+    @Test
+    void onlyWhoCaresForAResidentSeesWhichMedicineTheyTook() {
+        List<String> kitchen = texts(get("cocinero", "/api/inventory/movements").body(), "resident");
+        assertThat(kitchen).isNotEmpty().allMatch(name -> name.isEmpty() || name.equals("(reservado)"));
+
+        List<String> mine = get("enfermero", "/api/residents").body().valueStream()
+                .map(r -> r.get("firstName").asString() + " " + r.get("lastName").asString()).toList();
+        List<String> nurse = texts(get("enfermero", "/api/inventory/movements").body(), "resident");
+        assertThat(nurse).contains("(reservado)").containsAnyElementsOf(mine)
+                .allMatch(name -> name.isEmpty() || name.equals("(reservado)") || mine.contains(name));
+        assertThat(texts(get("jefa", "/api/inventory/movements").body(), "resident")).doesNotContain("(reservado)");
+    }
+
+    @Test
+    void anOrderIsReceivedByItsAreaOrByAdministration() {
+        JsonNode sent = get("jefa", "/api/orders").body().valueStream()
+                .filter(o -> o.get("status").asString().equals("SENT")).findFirst().orElseThrow();
+        String line = "/api/orders/" + sent.get("id").asLong() + "/lines/" + sent.get("lines").get(0).get("id").asLong();
+        assertThat(patch("cocina", line, Map.of("obtained", true)).status()).isEqualTo(403);
+        assertThat(patch("jefa", line, Map.of("obtained", true)).status()).isEqualTo(200);
+    }
+
+    @Test
+    void anOrderWithImpossibleNumbersIsRefused() {
+        assertThat(post("jefa", "/api/orders", Map.of("kind", "MEDICATION", "priority", "LOW",
+                "lines", List.of(Map.of("quantity", 3)))).detail()).contains("artículo");
+        long item = newItem("jefa", "MEDICATION", "Ibuprofeno 400 mg (precio)", 5, 20);
+        JsonNode order = post("jefa", "/api/orders", Map.of("kind", "MEDICATION", "priority", "LOW",
+                "lines", List.of(Map.of("itemId", item, "quantity", 10)))).body();
+        long supplier = get("administracion", "/api/suppliers").body().valueStream()
+                .filter(s -> s.get("kind").asString().equals("MEDICATION")).findFirst().orElseThrow().get("id").asLong();
+        Response negative = post("administracion", "/api/orders/" + order.get("id").asLong() + "/process",
+                Map.of("supplierId", supplier, "prices", List.of(Map.of(
+                        "lineId", order.get("lines").get(0).get("id").asLong(), "unitPrice", -500))));
+        assertThat(negative.status()).isEqualTo(422);
+        assertThat(negative.detail()).contains("precio");
     }
 }

@@ -21,6 +21,8 @@ import jakarta.persistence.OneToMany;
 import jakarta.persistence.OrderBy;
 import jakarta.persistence.Table;
 
+import ar.edu.utn.frre.vitales.security.Role;
+
 /**
  * Inventories, suppliers and orders. The domain model had separate classes for medication and
  * food (inventory, order, order line, supplier); here they share tables with a {@link Kind}.
@@ -30,7 +32,21 @@ public final class InventoryEntities {
     private InventoryEntities() {
     }
 
-    public enum Kind { MEDICATION, FOOD }
+    /** What is stored, how it is called and who is in charge of it. */
+    public enum Kind {
+        MEDICATION("medicamentos", Role.HEAD_NURSE), FOOD("alimentos", Role.HEAD_COOK);
+
+        private final String label;
+        private final Role head;
+
+        Kind(String label, Role head) {
+            this.label = label;
+            this.head = head;
+        }
+
+        public String label() { return label; }
+        public Role head() { return head; }
+    }
 
     @Entity(name = "Supplier")
     @Table(name = "supplier")
@@ -103,11 +119,8 @@ public final class InventoryEntities {
         public String getUnit() { return unit; }
         public int getQuantity() { return quantity; }
         public int getMinQuantity() { return minQuantity; }
-        public void setMinQuantity(int v) { this.minQuantity = v; }
         public LocalDate getExpiresOn() { return expiresOn; }
-        public void setExpiresOn(LocalDate v) { this.expiresOn = v; }
         public String getDetails() { return details; }
-        public Instant getUpdatedAt() { return updatedAt; }
 
         public void change(int delta, Instant at) {
             if (quantity + delta < 0) {
@@ -119,6 +132,11 @@ public final class InventoryEntities {
 
         public boolean low() {
             return quantity <= minQuantity;
+        }
+
+        /** There is some left and it expires within thirty days, or already did. */
+        public boolean expiring(LocalDate today) {
+            return expiresOn != null && quantity > 0 && !expiresOn.isAfter(today.plusDays(30));
         }
     }
 
@@ -169,7 +187,18 @@ public final class InventoryEntities {
     @Table(name = "purchase_order")
     public static class PurchaseOrder {
         public enum Priority { LOW, URGENT }
-        public enum Status { REQUESTED, PENDING_APPROVAL, APPROVED, REJECTED, SENT, RECEIVED }
+        public enum Status {
+            REQUESTED("pedido"), PENDING_APPROVAL("para aprobar"), APPROVED("aprobado"), REJECTED("rechazado"),
+            SENT("enviado al proveedor"), RECEIVED("recibido");
+
+            private final String label;
+
+            Status(String label) {
+                this.label = label;
+            }
+
+            public String label() { return label; }
+        }
 
         @Id
         @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -273,7 +302,6 @@ public final class InventoryEntities {
         }
 
         public Long getId() { return id; }
-        public PurchaseOrder getOrder() { return order; }
         public Item getItem() { return item; }
         public int getQuantity() { return quantity; }
         public BigDecimal getUnitPrice() { return unitPrice; }
