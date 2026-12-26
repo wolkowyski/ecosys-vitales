@@ -3,6 +3,7 @@ package ar.edu.utn.frre.vitales.residents;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.Period;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -81,6 +82,35 @@ public class Resident {
         return firstName + " " + lastName;
     }
 
+    /** As the lists show it: "Fernández, Rosa". */
+    public String listName() {
+        return lastName + ", " + firstName;
+    }
+
+    public String roomNumber() {
+        return room == null ? "-" : room.getNumber();
+    }
+
+    public String physicianName() {
+        return physician == null ? null : physician.getFullName();
+    }
+
+    public void confirm(Long userId, Instant at) {
+        this.confirmedBy = userId;
+        this.confirmedAt = at;
+        this.status = Status.ACTIVE;
+    }
+
+    public void discharge(LocalDate on, String reason) {
+        this.dischargedOn = on;
+        this.dischargeReason = reason;
+        this.status = Status.DISCHARGED;
+    }
+
+    public int ageOn(LocalDate day) {
+        return Period.between(birthDate, day).getYears();
+    }
+
     public Long getId() { return id; }
     public String getFirstName() { return firstName; }
     public void setFirstName(String v) { this.firstName = v; }
@@ -103,13 +133,10 @@ public class Resident {
     public void setPhysician(Physician physician) { this.physician = physician; }
     public LocalDate getAdmittedOn() { return admittedOn; }
     public Status getStatus() { return status; }
-    public void setStatus(Status status) { this.status = status; }
     public BigDecimal getMonthlyFee() { return monthlyFee; }
     public void setMonthlyFee(BigDecimal v) { this.monthlyFee = v; }
     public Long getConfirmedBy() { return confirmedBy; }
     public Instant getConfirmedAt() { return confirmedAt; }
-    public void confirm(Long userId, Instant at) { this.confirmedBy = userId; this.confirmedAt = at; this.status = Status.ACTIVE; }
     public LocalDate getDischargedOn() { return dischargedOn; }
     public String getDischargeReason() { return dischargeReason; }
-    public void discharge(LocalDate on, String reason) { this.dischargedOn = on; this.dischargeReason = reason; this.status = Status.DISCHARGED; }
 }

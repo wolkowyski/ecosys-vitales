@@ -32,8 +32,6 @@ public class NurseAssignment {
         this.since = since;
     }
 
-    public Long getId() { return id; }
     public Long getNurseId() { return nurseId; }
     public Long getResidentId() { return residentId; }
-    public LocalDate getSince() { return since; }
 }

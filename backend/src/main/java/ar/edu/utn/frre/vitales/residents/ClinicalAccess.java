@@ -1,5 +1,6 @@
 package ar.edu.utn.frre.vitales.residents;
 
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -35,8 +36,17 @@ public class ClinicalAccess {
 
     /** The resident, or 404/403 if it does not exist or the nurse is not assigned to it. */
     public Resident require(AppUser user, Long residentId) {
-        Resident resident = residents.findById(residentId).orElseThrow(() -> ApiException.notFound("Residente"));
-        if (restrictedToAssigned(user) && !assignments.existsByNurseIdAndResidentId(user.getId(), residentId)) {
+        return check(user, residents.findById(residentId));
+    }
+
+    /** Like {@link #require}, with the row locked until the end of the transaction: for whoever is going to change it. */
+    public Resident lock(AppUser user, Long residentId) {
+        return check(user, residents.lock(residentId));
+    }
+
+    private Resident check(AppUser user, Optional<Resident> found) {
+        Resident resident = found.orElseThrow(() -> ApiException.notFound("Residente"));
+        if (restrictedToAssigned(user) && !assignments.existsByNurseIdAndResidentId(user.getId(), resident.getId())) {
             throw ApiException.forbidden("Este residente no está asignado a vos");
         }
         return resident;

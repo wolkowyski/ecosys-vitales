@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Optional;
 
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
 
 import ar.edu.utn.frre.vitales.nutrition.NutritionEntities.DietType;
 import ar.edu.utn.frre.vitales.nutrition.NutritionEntities.Menu;
@@ -19,13 +20,21 @@ public final class NutritionRepositories {
     public interface Diets extends JpaRepository<DietType, Long> {
         List<DietType> findAllByOrderByNameAsc();
 
-        boolean existsByNameIgnoreCase(String name);
+        Optional<DietType> findByNameIgnoreCase(String name);
+
+        /** Special diets that somebody follows and that have nothing planned for {@code day}. */
+        @Query("""
+                select d.name from DietType d where d.special = true
+                and exists (select 1 from ResidentDiet r where r.dietId = d.id and r.endDate is null)
+                and not exists (select 1 from Menu m where m.dietId = d.id and m.day = :day)
+                order by d.name""")
+        List<String> specialInUseWithoutMenu(LocalDate day);
     }
 
     public interface ResidentDiets extends JpaRepository<ResidentDiet, Long> {
         Optional<ResidentDiet> findFirstByResidentIdAndEndDateIsNullOrderByStartDateDesc(Long residentId);
 
-        List<ResidentDiet> findByResidentIdOrderByStartDateDesc(Long residentId);
+        List<ResidentDiet> findByResidentIdOrderByStartDateDescIdDesc(Long residentId);
 
         List<ResidentDiet> findByEndDateIsNullAndResidentIdIn(Collection<Long> residentIds);
     }
@@ -34,7 +43,5 @@ public final class NutritionRepositories {
         List<Menu> findByDayBetweenOrderByDayAscMealAsc(LocalDate from, LocalDate to);
 
         Optional<Menu> findByDietIdAndDayAndMeal(Long dietId, LocalDate day, Menu.Meal meal);
-
-        boolean existsByDietIdAndDay(Long dietId, LocalDate day);
     }
 }
