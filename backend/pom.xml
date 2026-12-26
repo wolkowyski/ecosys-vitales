@@ -10,7 +10,7 @@
 	</parent>
 	<groupId>ar.edu.utn.frre</groupId>
 	<artifactId>ecosys-vitales</artifactId>
-	<version>1.1.0</version>
+	<version>1.2.0</version>
 	<name>EcoSys Vitales</name>
 	<description>Gestión de una residencia geriátrica: residentes, fichas médicas con aprobaciones, cocina, inventario, pedidos, cuotas e informes (TPI Análisis de Sistemas 2024, UTN FRRe).</description>
 	<url>https://github.com/wolkowyski/ecosys-vitales</url>
@@ -118,6 +118,29 @@
 			<plugin>
 				<groupId>org.springframework.boot</groupId>
 				<artifactId>spring-boot-maven-plugin</artifactId>
+				<configuration>
+					<!-- spring-boot:run is for development: demo data and the public key. -->
+					<environmentVariables>
+						<DEMO_DATA>true</DEMO_DATA>
+					</environmentVariables>
+				</configuration>
+			</plugin>
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-checkstyle-plugin</artifactId>
+				<configuration>
+					<configLocation>checkstyle.xml</configLocation>
+					<includeTestSourceDirectory>true</includeTestSourceDirectory>
+					<violationSeverity>warning</violationSeverity>
+				</configuration>
+				<executions>
+					<execution>
+						<phase>validate</phase>
+						<goals>
+							<goal>check</goal>
+						</goals>
+					</execution>
+				</executions>
 			</plugin>
 		</plugins>
 	</build>
