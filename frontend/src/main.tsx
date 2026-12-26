@@ -11,15 +11,23 @@ import './global.css'
 import { MantineProvider } from '@mantine/core'
 import { DatesProvider } from '@mantine/dates'
 import { ModalsProvider } from '@mantine/modals'
-import { Notifications } from '@mantine/notifications'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { Notifications, notifications } from '@mantine/notifications'
+import { QueryCache, QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { BrowserRouter } from 'react-router-dom'
+import { ApiError } from './api'
 import App from './App'
 import { theme } from './theme'
 
 const queryClient = new QueryClient({
+  // The id keeps it to a single notice when a whole page fails.
+  queryCache: new QueryCache({
+    onError: (error) => {
+      if (error instanceof ApiError && error.status === 401) return
+      notifications.show({ id: 'load', color: 'cardio', title: 'No se pudieron cargar los datos', message: error.message })
+    },
+  }),
   defaultOptions: { queries: { staleTime: 15_000, retry: 1, refetchOnWindowFocus: false } },
 })
 

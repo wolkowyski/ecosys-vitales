@@ -2,9 +2,16 @@ package ar.edu.utn.frre.vitales;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -26,7 +33,7 @@ import ar.edu.utn.frre.vitales.demo.DemoData;
  * Base for the API tests: the whole application against PostgreSQL (Testcontainers) with the
  * demo data loaded once. Helpers log in as a demo user and call the API as that user.
  */
-@SpringBootTest
+@SpringBootTest(properties = "vitales.demo=true")
 @AutoConfigureMockMvc
 @Import(TestcontainersConfiguration.class)
 abstract class ApiTest {
@@ -53,10 +60,19 @@ abstract class ApiTest {
         tokens.clear();
     }
 
+    Response login(String username, String password) {
+        return send(MockMvcRequestBuilders.post("/api/auth/login"), null,
+                Map.of("username", username, "password", password));
+    }
+
+    /** Calls the API with a token that is not the one of a demo user. */
+    Response as(String token, MockHttpServletRequestBuilder request, Object body) {
+        return send(request.header("Authorization", "Bearer " + token), null, body);
+    }
+
     String token(String username) {
         return tokens.computeIfAbsent(username, u -> {
-            Response r = send(MockMvcRequestBuilders.post("/api/auth/login"), null,
-                    Map.of("username", u, "password", DemoData.PASSWORD));
+            Response r = login(u, DemoData.PASSWORD);
             assertThat(r.status()).as("login " + u).isEqualTo(200);
             return r.get("accessToken").asString();
         });
@@ -102,6 +118,24 @@ abstract class ApiTest {
             }
         }
         throw new AssertionError("Resident not found: " + lastName);
+    }
+
+    /** Runs all the calls at the same time and returns their results in order. */
+    static <T> List<T> atOnce(List<Callable<T>> calls) {
+        try (ExecutorService pool = Executors.newFixedThreadPool(8)) {
+            List<T> results = new ArrayList<>();
+            for (Future<T> f : pool.invokeAll(calls)) {
+                results.add(f.get());
+            }
+            return results;
+        } catch (InterruptedException | ExecutionException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** Status codes of the same call made {@code times} times at once. */
+    static List<Integer> atOnce(int times, Callable<Response> call) {
+        return atOnce(Collections.nCopies(times, () -> call.call().status()));
     }
 
     static List<String> texts(JsonNode array, String field) {

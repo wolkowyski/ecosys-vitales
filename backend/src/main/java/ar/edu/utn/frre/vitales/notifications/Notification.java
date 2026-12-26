@@ -31,14 +31,12 @@ public class Notification {
     private String title;
     private String body;
     private String link;
-    @Column(name = "dedupe_key")
-    private String dedupeKey;
 
     protected Notification() {
     }
 
     public Notification(Instant createdAt, Long userId, Role role, String kind, String title, String body,
-                        String link, String dedupeKey) {
+                        String link) {
         this.createdAt = createdAt;
         this.userId = userId;
         this.role = role;
@@ -46,16 +44,12 @@ public class Notification {
         this.title = title;
         this.body = body;
         this.link = link;
-        this.dedupeKey = dedupeKey;
     }
 
     public Long getId() { return id; }
     public Instant getCreatedAt() { return createdAt; }
-    public Long getUserId() { return userId; }
-    public Role getRole() { return role; }
     public String getKind() { return kind; }
     public String getTitle() { return title; }
     public String getBody() { return body; }
     public String getLink() { return link; }
-    public String getDedupeKey() { return dedupeKey; }
 }

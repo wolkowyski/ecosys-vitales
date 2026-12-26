@@ -30,9 +30,7 @@ class SecurityTest extends ApiTest {
 
     @Test
     void wrongPasswordAndMissingTokenAreRejected() {
-        Response bad = send(MockMvcRequestBuilders.post("/api/auth/login"), null,
-                Map.of("username", "gerente", "password", "otra"));
-        assertThat(bad.status()).isEqualTo(401);
+        assertThat(login("gerente", "otra").status()).isEqualTo(401);
         assertThat(send(MockMvcRequestBuilders.get("/api/residents"), null, null).status()).isEqualTo(401);
     }
 
@@ -74,8 +72,7 @@ class SecurityTest extends ApiTest {
                 .isEqualTo(200);
 
         // From now on the password alone is not enough.
-        Response first = send(MockMvcRequestBuilders.post("/api/auth/login"), null,
-                Map.of("username", "cocina", "password", "vitales"));
+        Response first = login("cocina", "vitales");
         assertThat(first.get("mfaRequired").asBoolean()).isTrue();
         assertThat(first.body().path("accessToken").isNull() || first.body().path("accessToken").isMissingNode())
                 .isTrue();
@@ -95,20 +92,98 @@ class SecurityTest extends ApiTest {
         assertThat(post("cocina", "/api/auth/2fa/disable", Map.of("password", "vitales")).status()).isEqualTo(200);
     }
 
+    /** A new account that already changed its temporary password; returns its token. */
+    private String newAccount(String username, String role) {
+        assertThat(post("gerente", "/api/users", Map.of("username", username, "fullName", "Cuenta " + username,
+                "role", role, "password", "temporal123")).status()).isEqualTo(201);
+        return as(login(username, "temporal123").get("accessToken").asString(),
+                MockMvcRequestBuilders.post("/api/auth/password"),
+                Map.of("currentPassword", "temporal123", "newPassword", "definitiva123")).get("accessToken").asString();
+    }
+
+    private String account(String username) {
+        return "/api/users/" + users.findByUsername(username).orElseThrow().getId();
+    }
+
     @Test
     void rsw_2_1_3_temporaryPasswordMustBeChanged() {
         Response created = post("administracion", "/api/users", Map.of("username", "enf.nueva",
                 "fullName", "Enfermera Nueva", "role", "NURSE", "password", "temporal123"));
         assertThat(created.status()).isEqualTo(201);
         assertThat(created.get("mustChangePassword").asBoolean()).isTrue();
-        long id = created.get("id").asLong();
-        Response reset = post("administracion", "/api/users/" + id + "/reset-password", null);
-        String temporary = reset.get("temporaryPassword").asString();
-        Response login = send(MockMvcRequestBuilders.post("/api/auth/login"), null,
-                Map.of("username", "enf.nueva", "password", temporary));
-        assertThat(login.status()).isEqualTo(200);
+        String temporary = post("administracion", account("enf.nueva") + "/reset-password", null)
+                .get("temporaryPassword").asString();
+        String token = login("enf.nueva", temporary).get("accessToken").asString();
+
+        // Until it is changed it only opens the account.
+        Response refused = as(token, MockMvcRequestBuilders.get("/api/residents"), null);
+        assertThat(refused.status()).isEqualTo(403);
+        assertThat(refused.detail()).contains("contraseña temporal");
+        assertThat(as(token, MockMvcRequestBuilders.get("/api/auth/me"), null).status()).isEqualTo(200);
+        String fresh = as(token, MockMvcRequestBuilders.post("/api/auth/password"),
+                Map.of("currentPassword", temporary, "newPassword", "definitiva123")).get("accessToken").asString();
+        assertThat(as(fresh, MockMvcRequestBuilders.get("/api/residents"), null).status()).isEqualTo(200);
+        assertThat(as(token, MockMvcRequestBuilders.get("/api/auth/me"), null).status()).isEqualTo(401);
+
         // Only the manager can create other managers.
         assertThat(post("administracion", "/api/users", Map.of("username", "otro.gerente", "fullName", "X",
                 "role", "MANAGER", "password", "temporal123")).status()).isEqualTo(403);
+    }
+
+    @Test
+    void whatHappensToAnAccountCountsForTheSessionsThatAreOpen() {
+        String token = newAccount("sesion.abierta", "ADMINISTRATIVE");
+        assertThat(as(token, MockMvcRequestBuilders.get("/api/users"), null).status()).isEqualTo(200);
+
+        patch("gerente", account("sesion.abierta"), Map.of("role", "COOK"));
+        assertThat(as(token, MockMvcRequestBuilders.get("/api/users"), null).status()).isEqualTo(403);
+        assertThat(as(token, MockMvcRequestBuilders.get("/api/kitchen"), null).status()).isEqualTo(200);
+
+        patch("gerente", account("sesion.abierta"), Map.of("active", false));
+        assertThat(as(token, MockMvcRequestBuilders.get("/api/diets"), null).status()).isEqualTo(401);
+
+        patch("gerente", account("sesion.abierta"), Map.of("active", true));
+        assertThat(as(token, MockMvcRequestBuilders.get("/api/diets"), null).status()).isEqualTo(200);
+        post("gerente", account("sesion.abierta") + "/reset-password", null);
+        assertThat(as(token, MockMvcRequestBuilders.get("/api/diets"), null).status()).isEqualTo(401);
+    }
+
+    @Test
+    void nobodyChangesTheirOwnRole() {
+        assertThat(patch("gerente", account("gerente"), Map.of("role", "COOK")).status()).isEqualTo(409);
+    }
+
+    @Test
+    void guessingPasswordsHasToWait() {
+        newAccount("adivinada", "COOK");
+        for (int i = 0; i < 5; i++) {
+            assertThat(login("adivinada", "intento" + i).status()).isEqualTo(401);
+        }
+        Response sixth = login("adivinada", "definitiva123");
+        assertThat(sixth.status()).isEqualTo(429);
+        assertThat(sixth.detail()).contains("Demasiados intentos");
+        // The person can still come in from another place.
+        assertThat(send(MockMvcRequestBuilders.post("/api/auth/login").with(r -> {
+            r.setRemoteAddr("10.0.0.7");
+            return r;
+        }), null, Map.of("username", "adivinada", "password", "definitiva123")).status()).isEqualTo(200);
+    }
+
+    @Test
+    void guessingTheOneTimeCodeHasToWait() {
+        String token = newAccount("con.codigo", "COOK");
+        String secret = as(token, MockMvcRequestBuilders.post("/api/auth/2fa/setup"), null).get("secret").asString();
+        as(token, MockMvcRequestBuilders.post("/api/auth/2fa/enable"), Map.of("code", totp.currentCode(secret)));
+        String wrong = totp.currentCode(secret).equals("123456") ? "654321" : "123456";
+        for (int i = 0; i < 5; i++) {
+            assertThat(secondStep("con.codigo", wrong).status()).isEqualTo(401);
+        }
+        // Not even with the right code and a new first step.
+        assertThat(secondStep("con.codigo", totp.currentCode(secret)).status()).isEqualTo(429);
+    }
+
+    private Response secondStep(String username, String code) {
+        String mfaToken = login(username, "definitiva123").get("mfaToken").asString();
+        return send(MockMvcRequestBuilders.post("/api/auth/login/2fa"), null, Map.of("mfaToken", mfaToken, "code", code));
     }
 }

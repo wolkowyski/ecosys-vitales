@@ -1,8 +1,7 @@
 package ar.edu.utn.frre.vitales.users;
 
-import java.security.SecureRandom;
 import java.time.Instant;
-import java.util.Base64;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -30,9 +29,9 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 import ar.edu.utn.frre.vitales.common.ApiException;
-import ar.edu.utn.frre.vitales.common.AuditLog;
 import ar.edu.utn.frre.vitales.common.AuditLogRepository;
 import ar.edu.utn.frre.vitales.common.AuditService;
+import ar.edu.utn.frre.vitales.common.Checks;
 import ar.edu.utn.frre.vitales.notifications.NotificationService;
 import ar.edu.utn.frre.vitales.security.CurrentUser;
 import ar.edu.utn.frre.vitales.security.Role;
@@ -50,10 +49,13 @@ public class UserController {
                     u.getCreatedAt());
         }
     }
-    public record NewUser(@NotBlank @Pattern(regexp = "[a-z0-9._-]{3,50}") String username,
-                          @NotBlank @Size(max = 120) String fullName, @Email String email, @NotNull Role role,
+    public record NewUser(@NotBlank @Pattern(regexp = "[a-z0-9._-]{3,50}",
+            message = "va en minúsculas, con al menos 3 letras, números, puntos o guiones") String username,
+                          @NotBlank @Size(max = 120) String fullName,
+                          @Email @Size(max = 120) String email, @NotNull Role role,
                           @NotBlank @Size(min = 8, max = 100) String password) {}
-    public record UserUpdate(String fullName, @Email String email, Role role, Boolean active) {}
+    public record UserUpdate(@Size(max = 120) @Pattern(regexp = Checks.HAS_TEXT, message = Checks.HAS_TEXT_MESSAGE)
+                             String fullName, @Email @Size(max = 120) String email, Role role, Boolean active) {}
     public record TemporaryPassword(String temporaryPassword) {}
     public record AuditOut(Long id, Instant at, String user, String action, String entity, Long entityId, String detail) {}
     public record RoleOut(String role, String label, String area, List<String> permissions) {}
@@ -61,16 +63,20 @@ public class UserController {
     private final AppUserRepository users;
     private final AuditLogRepository auditLog;
     private final PasswordEncoder passwords;
+    private final TemporaryPasswords temporaryPasswords;
+    private final UserNames names;
     private final CurrentUser current;
     private final AuditService audit;
     private final NotificationService notifications;
-    private final SecureRandom random = new SecureRandom();
 
     public UserController(AppUserRepository users, AuditLogRepository auditLog, PasswordEncoder passwords,
-                          CurrentUser current, AuditService audit, NotificationService notifications) {
+                          TemporaryPasswords temporaryPasswords, UserNames names, CurrentUser current,
+                          AuditService audit, NotificationService notifications) {
         this.users = users;
         this.auditLog = auditLog;
         this.passwords = passwords;
+        this.temporaryPasswords = temporaryPasswords;
+        this.names = names;
         this.current = current;
         this.audit = audit;
         this.notifications = notifications;
@@ -84,7 +90,7 @@ public class UserController {
 
     @GetMapping("/roles")
     public List<RoleOut> roles() {
-        return java.util.Arrays.stream(Role.values())
+        return Arrays.stream(Role.values())
                 .map(r -> new RoleOut(r.name(), r.label(), r.area().name(), r.permissions())).toList();
     }
 
@@ -101,15 +107,14 @@ public class UserController {
             throw ApiException.conflict("Ya existe un usuario con ese nombre");
         }
         AppUser user = new AppUser(body.username(), body.fullName(), body.email(), body.role(),
-                passwords.encode(body.password()));
-        user.setMustChangePassword(true);
+                passwords.encode(body.password()), true);
         users.save(user);
         audit.record(actor.getId(), "create", "user", user.getId(),
                 Map.of("username", user.getUsername(), "role", user.getRole().name()));
         // RSW 1.6.6: the new user is told the account exists (the password is given in person).
         notifications.toUser(user.getId(), "account", "Bienvenido/a a EcoSys Vitales",
                 "Tu cuenta fue creada por " + actor.getFullName() + ". Cambiá la contraseña temporal desde Mi cuenta.",
-                "/mi-cuenta", null);
+                "/mi-cuenta");
         return UserOut.of(user);
     }
 
@@ -122,8 +127,13 @@ public class UserController {
         if ((body.role() == Role.MANAGER || user.getRole() == Role.MANAGER) && actor.getRole() != Role.MANAGER) {
             throw ApiException.forbidden("Solo el gerente puede modificar cuentas de gerente");
         }
-        if (user.getId().equals(actor.getId()) && Boolean.FALSE.equals(body.active())) {
-            throw ApiException.conflict("No podés desactivar tu propia cuenta");
+        if (user.getId().equals(actor.getId())) {
+            if (Boolean.FALSE.equals(body.active())) {
+                throw ApiException.conflict("No podés desactivar tu propia cuenta");
+            }
+            if (body.role() != null && body.role() != user.getRole()) {
+                throw ApiException.conflict("No podés cambiar tu propio rol");
+            }
         }
         Map<String, Object> changes = new LinkedHashMap<>();
         if (body.fullName() != null) { changes.put("fullName", body.fullName()); user.setFullName(body.fullName()); }
@@ -144,11 +154,8 @@ public class UserController {
         if (user.getRole() == Role.MANAGER && actor.getRole() != Role.MANAGER) {
             throw ApiException.forbidden("Solo el gerente puede blanquear cuentas de gerente");
         }
-        byte[] bytes = new byte[9];
-        random.nextBytes(bytes);
-        String temporary = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
-        user.setPasswordHash(passwords.encode(temporary));
-        user.setMustChangePassword(true);
+        String temporary = temporaryPasswords.next();
+        user.changePassword(passwords.encode(temporary), true);
         user.setTotpEnabled(false);
         user.setTotpSecret(null);
         audit.record(actor.getId(), "password_reset", "user", user.getId(), null);
@@ -162,15 +169,10 @@ public class UserController {
                                         @RequestParam(required = false) Long userId,
                                         @RequestParam(defaultValue = "0") int page,
                                         @RequestParam(defaultValue = "50") int size) {
-        var result = auditLog.search(entity, entityId, userId, PageRequest.of(page, Math.min(size, 200)));
-        Map<Long, String> names = new java.util.HashMap<>();
-        users.findAll().forEach(u -> names.put(u.getId(), u.getFullName()));
-        List<AuditOut> items = result.getContent().stream().map(a -> out(a, names)).toList();
+        var result = auditLog.search(entity, entityId, userId, PageRequest.of(Math.max(page, 0), Math.clamp(size, 1, 200)));
+        Map<Long, String> userNames = names.all();
+        List<AuditOut> items = result.getContent().stream().map(a -> new AuditOut(a.getId(), a.getAt(),
+                userNames.get(a.getUserId()), a.getAction(), a.getEntity(), a.getEntityId(), a.getDetail())).toList();
         return Map.of("items", items, "total", result.getTotalElements());
-    }
-
-    static AuditOut out(AuditLog a, Map<Long, String> names) {
-        return new AuditOut(a.getId(), a.getAt(), a.getUserId() == null ? null : names.get(a.getUserId()),
-                a.getAction(), a.getEntity(), a.getEntityId(), a.getDetail());
     }
 }

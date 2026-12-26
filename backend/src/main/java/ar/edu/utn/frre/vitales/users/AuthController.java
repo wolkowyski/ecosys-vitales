@@ -3,6 +3,7 @@ package ar.edu.utn.frre.vitales.users;
 import java.util.List;
 import java.util.Map;
 
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
@@ -19,6 +20,7 @@ import org.springframework.web.bind.annotation.RestController;
 import ar.edu.utn.frre.vitales.common.ApiException;
 import ar.edu.utn.frre.vitales.common.AuditService;
 import ar.edu.utn.frre.vitales.security.CurrentUser;
+import ar.edu.utn.frre.vitales.security.LoginThrottle;
 import ar.edu.utn.frre.vitales.security.TokenService;
 import ar.edu.utn.frre.vitales.security.TotpService;
 
@@ -44,29 +46,48 @@ public class AuthController {
         }
     }
 
+    private static final int FAILURES_PER_USER = 5;
+    /** Many people can share the address of the residence. */
+    private static final int FAILURES_PER_ADDRESS = 30;
+
     private final AppUserRepository users;
     private final PasswordEncoder passwords;
     private final TokenService tokens;
     private final TotpService totp;
+    private final LoginThrottle throttle;
     private final CurrentUser current;
     private final AuditService audit;
+    /** Compared when the user does not exist, so the time of the answer does not tell which usernames are real. */
+    private final String nobodysHash;
 
     public AuthController(AppUserRepository users, PasswordEncoder passwords, TokenService tokens, TotpService totp,
-                          CurrentUser current, AuditService audit) {
+                          LoginThrottle throttle, CurrentUser current, AuditService audit) {
         this.users = users;
         this.passwords = passwords;
         this.tokens = tokens;
         this.totp = totp;
+        this.throttle = throttle;
         this.current = current;
         this.audit = audit;
+        this.nobodysHash = passwords.encode("nobody");
     }
 
     @PostMapping("/login")
     @Transactional
-    public LoginResponse login(@Valid @RequestBody LoginRequest body) {
-        AppUser user = users.findByUsername(body.username().trim().toLowerCase())
-                .filter(u -> u.isActive() && passwords.matches(body.password(), u.getPasswordHash()))
-                .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "Usuario o contraseña incorrectos"));
+    public LoginResponse login(@Valid @RequestBody LoginRequest body, HttpServletRequest request) {
+        String username = body.username().trim().toLowerCase();
+        String address = "address " + request.getRemoteAddr();
+        String attempt = "password " + username + " from " + address;
+        throttle.check(address, FAILURES_PER_ADDRESS);
+        throttle.check(attempt, FAILURES_PER_USER);
+        AppUser user = users.findByUsername(username).orElse(null);
+        boolean right = passwords.matches(body.password(), user == null ? nobodysHash : user.getPasswordHash());
+        if (user == null || !right || !user.isActive()) {
+            throttle.failed(address);
+            throttle.failed(attempt);
+            throw new ApiException(HttpStatus.UNAUTHORIZED, "Usuario o contraseña incorrectos");
+        }
+        throttle.succeeded(attempt);
         if (user.isTotpEnabled()) {
             return new LoginResponse(null, true, tokens.mfaToken(user));
         }
@@ -77,14 +98,16 @@ public class AuthController {
     @PostMapping("/login/2fa")
     @Transactional
     public LoginResponse secondStep(@Valid @RequestBody SecondStep body) {
-        Long id = tokens.userFromMfaToken(body.mfaToken());
-        AppUser user = id == null ? null : users.findById(id).filter(AppUser::isActive).orElse(null);
-        if (user == null) {
-            throw new ApiException(HttpStatus.UNAUTHORIZED, "El inicio de sesión venció: volvé a ingresar la contraseña");
-        }
+        AppUser user = tokens.userOfMfaToken(body.mfaToken()).orElseThrow(() -> new ApiException(
+                HttpStatus.UNAUTHORIZED, "El inicio de sesión venció: volvé a ingresar la contraseña"));
+        // Only who knows the password gets here, so the limit is per user and changing the address does not help.
+        String attempt = "code " + user.getId();
+        throttle.check(attempt, FAILURES_PER_USER);
         if (!totp.verify(user.getTotpSecret(), body.code().trim())) {
+            throttle.failed(attempt);
             throw new ApiException(HttpStatus.UNAUTHORIZED, "El código no es correcto");
         }
+        throttle.succeeded(attempt);
         audit.record(user.getId(), "login", "user", user.getId(), Map.of("second_factor", true));
         return new LoginResponse(tokens.accessToken(user), false, null);
     }
@@ -94,16 +117,17 @@ public class AuthController {
         return Me.of(current.get());
     }
 
+    /** Closes every open session of the user; the one that asked goes on with the new token. */
     @PostMapping("/password")
     @Transactional
-    public void changePassword(@Valid @RequestBody PasswordChange body) {
+    public LoginResponse changePassword(@Valid @RequestBody PasswordChange body) {
         AppUser user = current.get();
         if (!passwords.matches(body.currentPassword(), user.getPasswordHash())) {
             throw ApiException.invalid("La contraseña actual no es correcta");
         }
-        user.setPasswordHash(passwords.encode(body.newPassword()));
-        user.setMustChangePassword(false);
+        user.changePassword(passwords.encode(body.newPassword()), false);
         audit.record(user.getId(), "password_change", "user", user.getId(), null);
+        return new LoginResponse(tokens.accessToken(user), false, null);
     }
 
     /** Step 1 of enabling the second factor: a new secret to scan with the authenticator app. */

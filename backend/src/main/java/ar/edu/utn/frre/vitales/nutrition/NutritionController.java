@@ -6,9 +6,11 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -30,9 +32,11 @@ import org.springframework.web.bind.annotation.RestController;
 
 import ar.edu.utn.frre.vitales.common.ApiException;
 import ar.edu.utn.frre.vitales.common.AuditService;
+import ar.edu.utn.frre.vitales.common.Search;
 import ar.edu.utn.frre.vitales.nutrition.NutritionEntities.DietType;
 import ar.edu.utn.frre.vitales.nutrition.NutritionEntities.Menu;
 import ar.edu.utn.frre.vitales.nutrition.NutritionEntities.ResidentDiet;
+import ar.edu.utn.frre.vitales.residents.ClinicalAccess;
 import ar.edu.utn.frre.vitales.residents.Resident;
 import ar.edu.utn.frre.vitales.residents.ResidentRepositories;
 import ar.edu.utn.frre.vitales.security.CurrentUser;
@@ -45,7 +49,7 @@ import ar.edu.utn.frre.vitales.users.UserNames;
 public class NutritionController {
 
     public record DietIn(@NotBlank @Size(max = 80) String name, String description, @Size(max = 300) String restrictions,
-                         @Min(500) Integer dailyCalories, boolean special) {}
+                         @Min(500) @Max(10_000) Integer dailyCalories, boolean special) {}
     public record DietOut(Long id, String name, String description, String restrictions, Integer dailyCalories,
                           boolean special, long residents) {}
     public record Assign(@NotNull Long dietId, @Size(max = 200) String objective) {}
@@ -63,6 +67,7 @@ public class NutritionController {
     private final NutritionRepositories.ResidentDiets residentDiets;
     private final NutritionRepositories.Menus menus;
     private final ResidentRepositories.Residents residents;
+    private final ClinicalAccess access;
     private final NutritionService service;
     private final CurrentUser current;
     private final UserNames names;
@@ -71,12 +76,13 @@ public class NutritionController {
 
     public NutritionController(NutritionRepositories.Diets diets, NutritionRepositories.ResidentDiets residentDiets,
                                NutritionRepositories.Menus menus, ResidentRepositories.Residents residents,
-                               NutritionService service, CurrentUser current, UserNames names, AuditService audit,
-                               Clock clock) {
+                               ClinicalAccess access, NutritionService service, CurrentUser current,
+                               UserNames names, AuditService audit, Clock clock) {
         this.diets = diets;
         this.residentDiets = residentDiets;
         this.menus = menus;
         this.residents = residents;
+        this.access = access;
         this.service = service;
         this.current = current;
         this.names = names;
@@ -91,8 +97,7 @@ public class NutritionController {
     public List<DietOut> list() {
         Map<Long, Long> counts = currentAssignments().values().stream()
                 .collect(Collectors.groupingBy(ResidentDiet::getDietId, Collectors.counting()));
-        return diets.findAllByOrderByNameAsc().stream().map(d -> new DietOut(d.getId(), d.getName(), d.getDescription(),
-                d.getRestrictions(), d.getDailyCalories(), d.isSpecial(), counts.getOrDefault(d.getId(), 0L))).toList();
+        return diets.findAllByOrderByNameAsc().stream().map(d -> dietOut(d, counts.getOrDefault(d.getId(), 0L))).toList();
     }
 
     /** CUS "Crear tipo de alimentación" (jefa de enfermería). */
@@ -101,14 +106,11 @@ public class NutritionController {
     @ResponseStatus(HttpStatus.CREATED)
     @Transactional
     public DietOut create(@Valid @RequestBody DietIn body) {
-        if (diets.existsByNameIgnoreCase(body.name().trim())) {
-            throw ApiException.conflict("Ya existe un tipo de alimentación con ese nombre");
-        }
+        requireFreeName(body.name(), null);
         DietType diet = diets.save(new DietType(body.name().trim(), body.description(), body.restrictions(),
                 body.dailyCalories(), body.special()));
         audit.record(current.id(), "create", "diet", diet.getId(), Map.of("name", diet.getName()));
-        return new DietOut(diet.getId(), diet.getName(), diet.getDescription(), diet.getRestrictions(),
-                diet.getDailyCalories(), diet.isSpecial(), 0);
+        return dietOut(diet, 0);
     }
 
     @PutMapping("/diets/{id}")
@@ -116,10 +118,21 @@ public class NutritionController {
     @Transactional
     public DietOut update(@PathVariable Long id, @Valid @RequestBody DietIn body) {
         DietType diet = diets.findById(id).orElseThrow(() -> ApiException.notFound("Tipo de alimentación"));
+        requireFreeName(body.name(), id);
         diet.update(body.name().trim(), body.description(), body.restrictions(), body.dailyCalories(), body.special());
         audit.record(current.id(), "update", "diet", id, Map.of("name", diet.getName()));
-        return new DietOut(diet.getId(), diet.getName(), diet.getDescription(), diet.getRestrictions(),
-                diet.getDailyCalories(), diet.isSpecial(), 0);
+        return dietOut(diet, currentAssignments().values().stream().filter(a -> a.getDietId().equals(id)).count());
+    }
+
+    private void requireFreeName(String name, Long ownId) {
+        diets.findByNameIgnoreCase(name.trim()).filter(d -> !d.getId().equals(ownId)).ifPresent(d -> {
+            throw ApiException.conflict("Ya existe un tipo de alimentación con ese nombre");
+        });
+    }
+
+    private static DietOut dietOut(DietType d, long residents) {
+        return new DietOut(d.getId(), d.getName(), d.getDescription(), d.getRestrictions(), d.getDailyCalories(),
+                d.isSpecial(), residents);
     }
 
     /** RSW 1.3.1: the head nurse assigns the diet; the previous one stays in the history. */
@@ -127,20 +140,20 @@ public class NutritionController {
     @PreAuthorize("hasAuthority('diets.manage')")
     public HistoryOut assign(@PathVariable Long id, @Valid @RequestBody Assign body) {
         AppUser user = current.get();
-        residents.findById(id).orElseThrow(() -> ApiException.notFound("Residente"));
         ResidentDiet assignment = service.assign(user, id, body.dietId(), body.objective());
         return new HistoryOut(assignment.getId(), diets.findById(body.dietId()).orElseThrow().getName(),
                 assignment.getStartDate(), null, assignment.getObjective(), user.getFullName());
     }
 
-    /** RSW 1.3.4: diets assigned to a resident over time. */
+    /** RSW 1.3.4: diets assigned to a resident over time. Part of the resident's file, so whoever opens it can read it. */
     @GetMapping("/residents/{id}/diet-history")
-    @PreAuthorize("hasAuthority('kitchen.read')")
+    @PreAuthorize("hasAuthority('residents.read')")
     @Transactional(readOnly = true)
     public List<HistoryOut> history(@PathVariable Long id) {
+        access.require(current.get(), id);
         Map<Long, String> dietNames = diets.findAll().stream().collect(Collectors.toMap(DietType::getId, DietType::getName));
         Map<Long, String> userNames = names.all();
-        return residentDiets.findByResidentIdOrderByStartDateDesc(id).stream()
+        return residentDiets.findByResidentIdOrderByStartDateDescIdDesc(id).stream()
                 .map(r -> new HistoryOut(r.getId(), dietNames.get(r.getDietId()), r.getStartDate(), r.getEndDate(),
                         r.getObjective(), userNames.get(r.getAssignedBy())))
                 .toList();
@@ -187,22 +200,21 @@ public class NutritionController {
         LocalDate date = day == null ? LocalDate.now(clock) : day;
         Map<Long, DietType> dietById = diets.findAll().stream().collect(Collectors.toMap(DietType::getId, Function.identity()));
         Map<Long, ResidentDiet> assignment = currentAssignments();
-        String term = q == null ? "" : q.trim().toLowerCase();
+        Predicate<String> matches = Search.words(q);
+        String room = q == null ? "" : q.trim();
         List<KitchenRow> rows = residents.findByStatusInOrderByLastNameAscFirstNameAsc(
                         List.of(Resident.Status.ACTIVE, Resident.Status.PENDING_REVIEW)).stream()
                 .filter(r -> assignment.containsKey(r.getId()))
                 .map(r -> {
                     ResidentDiet a = assignment.get(r.getId());
                     DietType d = dietById.get(a.getDietId());
-                    return new KitchenRow(r.getId(), r.getLastName() + ", " + r.getFirstName(),
-                            r.getRoom() == null ? "-" : r.getRoom().getNumber(), d.getId(), d.getName(),
+                    return new KitchenRow(r.getId(), r.listName(), r.roomNumber(), d.getId(), d.getName(),
                             d.getRestrictions(), d.isSpecial(), a.getObjective());
                 })
                 .filter(k -> dietId == null || k.dietId().equals(dietId))
                 .filter(k -> !specialOnly || k.special())
-                .filter(k -> term.isEmpty() || k.resident().toLowerCase().contains(term)
-                        || k.diet().toLowerCase().contains(term)
-                        || (k.restrictions() != null && k.restrictions().toLowerCase().contains(term)))
+                .filter(k -> matches.test(k.resident()) || k.room().equalsIgnoreCase(room) || matches.test(k.diet())
+                        || (k.restrictions() != null && matches.test(k.restrictions())))
                 .sorted(Comparator.comparing(KitchenRow::diet).thenComparing(KitchenRow::resident))
                 .toList();
         Map<Long, String> dietNames = dietById.values().stream().collect(Collectors.toMap(DietType::getId, DietType::getName));

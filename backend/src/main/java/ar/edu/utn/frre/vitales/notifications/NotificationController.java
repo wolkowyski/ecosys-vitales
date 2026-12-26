@@ -10,7 +10,6 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import ar.edu.utn.frre.vitales.security.CurrentUser;
-import ar.edu.utn.frre.vitales.users.AppUser;
 
 @RestController
 @RequestMapping("/api/notifications")
@@ -27,17 +26,14 @@ public class NotificationController {
     }
 
     @GetMapping
-    public List<NotificationService.NotificationOut> mine(@RequestParam(defaultValue = "50") int limit,
-                                                          @RequestParam(defaultValue = "false") boolean unreadOnly) {
+    public List<NotificationService.NotificationOut> mine(@RequestParam(defaultValue = "50") int limit) {
         alerts.syncIfStale();
-        AppUser user = current.get();
-        return notifications.forUser(user, Math.min(limit, 200)).stream().filter(n -> !unreadOnly || !n.read())
-                .toList();
+        return notifications.forUser(current.get(), Math.clamp(limit, 1, 200));
     }
 
     @PostMapping("/{id}/read")
     public void read(@PathVariable Long id) {
-        notifications.markRead(id, current.id());
+        notifications.markRead(id, current.get());
     }
 
     @PostMapping("/read-all")

@@ -1,8 +1,9 @@
 import { Badge, Button, Grid, Group, ScrollArea, Stack, Text, Textarea, UnstyledButton } from '@mantine/core'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
+import { useAction } from '../action'
 import { api } from '../api'
-import { Empty, PageHeader, Sheet, useAction } from '../components'
+import { PageHeader, Results, Sheet } from '../components'
 import { fdatetime } from '../format'
 import type { Channel, ChatMessage } from '../types'
 
@@ -12,12 +13,13 @@ export default function Chat() {
   const channels = useQuery({ queryKey: ['chat'], queryFn: () => api.get<Channel[]>('/chat'), refetchInterval: 15_000 })
   const [channel, setChannel] = useState('GENERAL')
   const [text, setText] = useState('')
-  const bottom = useRef<HTMLDivElement>(null)
+  const viewport = useRef<HTMLDivElement>(null)
   const messages = useQuery({
     queryKey: ['chat', channel], queryFn: () => api.get<ChatMessage[]>(`/chat/${channel}`), refetchInterval: 8_000,
   })
   useEffect(() => {
-    bottom.current?.scrollIntoView({ block: 'end' })
+    // Only the list moves: scrollIntoView would also drag the whole page on a phone.
+    viewport.current?.scrollTo({ top: viewport.current.scrollHeight })
     queryClient.invalidateQueries({ queryKey: ['chat'], exact: true })
   }, [messages.data, queryClient])
   const send = useAction(() => api.post(`/chat/${channel}`, { body: text }), {
@@ -44,17 +46,15 @@ export default function Chat() {
         </Grid.Col>
         <Grid.Col span={{ base: 12, sm: 8, md: 9 }}>
           <Sheet title={current?.label ?? ''}>
-            <ScrollArea h={460} offsetScrollbars>
+            <ScrollArea h={460} offsetScrollbars viewportRef={viewport}>
               <Stack gap="sm" pr="xs">
-                {(messages.data ?? []).length === 0 && <Empty>Todavía no hay mensajes en este canal.</Empty>}
-                {(messages.data ?? []).map((m) => (
+                <Results query={messages} empty="Todavía no hay mensajes en este canal.">{(rows) => rows.map((m) => (
                   <div key={m.id} className={m.mine ? 'chat-bubble mine' : 'chat-bubble'}>
                     {!m.mine && <Text size="xs" fw={700} c="eucalyptus.8">{m.author}</Text>}
                     <Text size="sm">{m.body}</Text>
                     <Text size="xs" c="slate.6" ta="right">{fdatetime(m.sentAt)}</Text>
                   </div>
-                ))}
-                <div ref={bottom} />
+                ))}</Results>
               </Stack>
             </ScrollArea>
             <form onSubmit={(e) => { e.preventDefault(); if (text.trim()) send.mutate(undefined) }}>

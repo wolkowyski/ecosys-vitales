@@ -1,3 +1,9 @@
+/* Hints and examples in the fields, dark enough to be read (Mantine's own grey is not). */
+:root[data-mantine-color-scheme='light'] {
+  --mantine-color-dimmed: #556a74;
+  --mantine-color-placeholder: #5a707b;
+}
+
 :root {
   --vital-mist: #eef2f1;
   --vital-line: #d3ddda;
@@ -25,8 +31,53 @@ body {
   border-bottom: 1px solid var(--vital-line);
 }
 
+.sheet-head > :last-child:not(:first-child) {
+  flex-shrink: 0;
+}
+
 .sheet-body {
   padding: 14px 18px 16px;
+}
+
+/* The wide column of the pages in three; on a narrow screen everything goes in one. */
+.span-two { grid-column: span 2; }
+
+.menu-cell {
+  display: block;
+  width: 100%;
+}
+
+/* Medicine, dose, times and the button to take it out. */
+.medication-row {
+  display: grid;
+  grid-template-columns: 2fr 1fr 1fr auto;
+  gap: 10px;
+  align-items: end;
+}
+
+@media (max-width: 62em) {
+  .span-two { grid-column: auto; }
+}
+
+@media (max-width: 48em) {
+  .sheet-head { flex-wrap: wrap; }
+  .medication-row { grid-template-columns: 1fr 1fr auto; }
+  .medication-row > :first-child { grid-column: 1 / -1; }
+
+  /* A row with several texts becomes two or three lines instead of six narrow columns. */
+  .stacks thead { display: none; }
+  .stacks tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 12px;
+    padding: 8px 0;
+  }
+  .stacks td {
+    width: auto;
+    padding: 0;
+    border: 0;
+  }
 }
 
 /* The pulse line under the page title: the one decorative element of the app. */
@@ -35,9 +86,6 @@ body {
   width: 100%;
   height: 18px;
   margin-top: 6px;
-}
-
-.pulse-rule {
   clip-path: inset(0 100% 0 0);
   animation: draw-pulse 1.1s ease-out 0.1s forwards;
 }
@@ -90,7 +138,7 @@ body {
 .bed.free {
   background: transparent;
   border: 2px dashed #a1afb6;
-  color: #667e89;
+  color: #5a707b;
 }
 
 .bed.review {
@@ -116,6 +164,10 @@ body {
   background: #eaf4f1;
   border-color: #a9d2c6;
 }
+
+/* A very long name breaks instead of pushing the page out of the screen. */
+h1, h2 { overflow-wrap: anywhere; }
+.sheet p { overflow-wrap: break-word; }
 
 a { color: inherit; }
 

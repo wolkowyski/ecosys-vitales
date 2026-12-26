@@ -1,8 +1,8 @@
 import { Group, Pagination, Select, Table, Text } from '@mantine/core'
-import { useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { api } from '../api'
-import { PageHeader, Sheet } from '../components'
+import { Columns, PageHeader, Sheet } from '../components'
 import { ACTION_LABEL, ENTITY_LABEL, fdatetime } from '../format'
 import type { AuditEntry, UserOut } from '../types'
 
@@ -27,6 +27,7 @@ export default function Audit() {
   const q = useQuery({
     queryKey: ['audit', entity, userId, page],
     queryFn: () => api.get<{ items: AuditEntry[]; total: number }>('/audit', { entity, userId, page: page - 1, size: SIZE }),
+    placeholderData: keepPreviousData,
   })
   return (
     <>
@@ -39,24 +40,20 @@ export default function Audit() {
             data={(users.data ?? []).map((u) => ({ value: String(u.id), label: u.fullName }))} />
           <Text ml="auto" size="sm" c="slate.6">{q.data?.total ?? 0} registros</Text>
         </Group>
-        <Table.ScrollContainer minWidth={820}>
-          <Table fz="sm">
-            <Table.Thead><Table.Tr><Table.Th>Cuándo</Table.Th><Table.Th>Quién</Table.Th><Table.Th>Qué</Table.Th><Table.Th>Sobre</Table.Th><Table.Th>Detalle</Table.Th></Table.Tr></Table.Thead>
-            <Table.Tbody>
-              {(q.data?.items ?? []).map((a) => (
-                <Table.Tr key={a.id}>
-                  <Table.Td style={{ whiteSpace: 'nowrap' }}>{fdatetime(a.at)}</Table.Td>
-                  <Table.Td>{a.user ?? 'Sistema'}</Table.Td>
-                  <Table.Td>{ACTION_LABEL[a.action] ?? a.action}</Table.Td>
-                  <Table.Td>{ENTITY_LABEL[a.entity] ?? a.entity}{a.entityId ? ` #${a.entityId}` : ''}</Table.Td>
-                  <Table.Td><Text size="xs" c="slate.7" lineClamp={2}>{detail(a.detail)}</Text></Table.Td>
-                </Table.Tr>
-              ))}
-            </Table.Tbody>
-          </Table>
-        </Table.ScrollContainer>
+        <Columns fz="sm" minWidth={820} titles={['Cuándo', 'Quién', 'Qué', 'Sobre', 'Detalle']}>
+          {(q.data?.items ?? []).map((a) => (
+            <Table.Tr key={a.id}>
+              <Table.Td style={{ whiteSpace: 'nowrap' }}>{fdatetime(a.at)}</Table.Td>
+              <Table.Td>{a.user ?? 'Sistema'}</Table.Td>
+              <Table.Td>{ACTION_LABEL[a.action] ?? a.action}</Table.Td>
+              <Table.Td>{ENTITY_LABEL[a.entity] ?? a.entity}{a.entityId ? ` #${a.entityId}` : ''}</Table.Td>
+              <Table.Td><Text size="xs" c="slate.7" lineClamp={2}>{detail(a.detail)}</Text></Table.Td>
+            </Table.Tr>
+          ))}
+        </Columns>
         <Group justify="center" p="md">
-          <Pagination total={Math.max(1, Math.ceil((q.data?.total ?? 0) / SIZE))} value={page} onChange={setPage} size="sm" />
+          <Pagination total={Math.max(1, Math.ceil((q.data?.total ?? 0) / SIZE))} value={page} onChange={setPage} size="sm"
+            getControlProps={(control) => ({ 'aria-label': control === 'next' ? 'Página siguiente' : 'Página anterior' })} />
         </Group>
       </Sheet>
     </>

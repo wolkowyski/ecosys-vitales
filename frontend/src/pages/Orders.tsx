@@ -2,14 +2,18 @@ import { ActionIcon, Badge, Button, Group, Modal, NumberInput, SegmentedControl,
   TextInput } from '@mantine/core'
 import { useDisclosure } from '@mantine/hooks'
 import { IconCheck, IconPlus, IconTrash, IconX } from '@tabler/icons-react'
-import { useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
+import { useAction } from '../action'
 import { api } from '../api'
-import { Empty, PageHeader, Sheet, StatusBadge, useAction } from '../components'
+import { Columns, PageHeader, Results, Sheet, StatusBadge } from '../components'
 import { fdatetime, KIND_LABEL, money, ORDER_STATUS } from '../format'
 import { useSession } from '../session'
 import type { Item, Kind, Order, Supplier } from '../types'
 
+/** Orders are shown in groups: after some years there are too many to draw at once. */
+const PAGE = 50
+const REFRESH = { invalidate: [['orders'], ['inventory'], ['notifications']] }
 const STEPS = ['REQUESTED', 'PENDING_APPROVAL', 'APPROVED', 'SENT', 'RECEIVED']
 
 function NewOrder({ kind, onClose }: { kind: Kind; onClose: () => void }) {
@@ -62,32 +66,79 @@ function Process({ order, onClose }: { order: Order; onClose: () => void }) {
     <Stack>
       <Select label="Proveedor" value={supplierId} onChange={setSupplierId}
         data={(suppliers.data ?? []).filter((s) => s.kind === order.kind).map((s) => ({ value: String(s.id), label: s.name }))} />
-      <Table fz="sm">
-        <Table.Thead><Table.Tr><Table.Th>Artículo</Table.Th><Table.Th>Cantidad</Table.Th><Table.Th>Precio unitario</Table.Th></Table.Tr></Table.Thead>
-        <Table.Tbody>{order.lines.map((l) => (
+      <Columns fz="sm" minWidth={420} titles={['Artículo', 'Cantidad', 'Precio unitario']}>
+        {order.lines.map((l) => (
           <Table.Tr key={l.id}>
             <Table.Td>{l.item}</Table.Td><Table.Td>{l.quantity} {l.unit}</Table.Td>
-            <Table.Td><NumberInput size="xs" prefix="$ " min={0} thousandSeparator="." decimalSeparator="," value={prices[l.id] ?? ''}
+            <Table.Td><NumberInput size="xs" prefix="$ " min={0} decimalScale={2} thousandSeparator="." decimalSeparator="," value={prices[l.id] ?? ''}
               onChange={(v) => setPrices({ ...prices, [l.id]: v })} aria-label={`Precio de ${l.item}`} /></Table.Td>
           </Table.Tr>
-        ))}</Table.Tbody>
-      </Table>
+        ))}
+      </Columns>
       <Text ta="right" fw={700}>Total estimado: {money(total)}</Text>
       <Button onClick={() => save.mutate(undefined)} disabled={!supplierId} loading={save.isPending}>Enviar a aprobación</Button>
     </Stack>
   )
 }
 
-function OrderSheet({ o }: { o: Order }) {
-  const { can, me } = useSession()
+/** What was asked for; while it is on its way, administration marks what arrived (RSW 1.8.2). */
+function OrderLines({ o }: { o: Order }) {
+  const { can } = useSession()
+  const sent = o.status === 'SENT'
+  const mark = useAction(({ lineId, obtained }: { lineId: number; obtained: boolean }) => api.patch(`/orders/${o.id}/lines/${lineId}`, { obtained }), REFRESH)
+  return (
+    <Columns fz="sm" minWidth={380} titles={['Artículo', 'Cantidad', 'Stock actual', 'Precio', ...(sent ? ['¿Se obtuvo?'] : [])]}>
+      {o.lines.map((l) => (
+        <Table.Tr key={l.id}>
+          <Table.Td>{l.item}</Table.Td><Table.Td>{l.quantity} {l.unit}</Table.Td><Table.Td>{l.stock}</Table.Td>
+          <Table.Td>{l.unitPrice != null ? money(l.unitPrice) : '—'}</Table.Td>
+          {sent && (
+            <Table.Td>
+              {can('orders.process') ? (
+                <Group gap={4} wrap="nowrap">
+                  <ActionIcon variant={l.obtained === true ? 'filled' : 'light'} aria-label="Se obtuvo" onClick={() => mark.mutate({ lineId: l.id, obtained: true })}><IconCheck size={15} /></ActionIcon>
+                  <ActionIcon variant={l.obtained === false ? 'filled' : 'light'} color="cardio" aria-label="No se obtuvo" onClick={() => mark.mutate({ lineId: l.id, obtained: false })}><IconX size={15} /></ActionIcon>
+                </Group>
+              ) : l.obtained == null ? '—' : l.obtained ? 'Sí' : 'No'}
+            </Table.Td>
+          )}
+        </Table.Tr>
+      ))}
+    </Columns>
+  )
+}
+
+/** The next step of an order, for whoever has to take it. */
+function OrderActions({ o }: { o: Order }) {
+  const { can } = useSession()
   const [processing, { open, close }] = useDisclosure()
   const [note, setNote] = useState('')
-  const inv = { invalidate: [['orders'], ['inventory'], ['notifications']] }
-  const approve = useAction(() => api.post(`/orders/${o.id}/approve`, { note }), { ...inv, success: 'Pedido aprobado' })
-  const reject = useAction(() => api.post(`/orders/${o.id}/reject`, { note }), { ...inv, success: 'Pedido rechazado' })
-  const send = useAction(() => api.post(`/orders/${o.id}/send`), { ...inv, success: 'Marcado como enviado al proveedor' })
-  const mark = useAction(({ lineId, obtained }: { lineId: number; obtained: boolean }) => api.patch(`/orders/${o.id}/lines/${lineId}`, { obtained }), inv)
-  const receive = useAction(() => api.post(`/orders/${o.id}/receive`), { ...inv, success: 'Pedido cerrado: lo obtenido ya está en el stock' })
+  const approve = useAction(() => api.post(`/orders/${o.id}/approve`, { note }), { ...REFRESH, success: 'Pedido aprobado' })
+  const reject = useAction(() => api.post(`/orders/${o.id}/reject`, { note }), { ...REFRESH, success: 'Pedido rechazado' })
+  const send = useAction(() => api.post(`/orders/${o.id}/send`), { ...REFRESH, success: 'Marcado como enviado al proveedor' })
+  const receive = useAction(() => api.post(`/orders/${o.id}/receive`), { ...REFRESH, success: 'Pedido cerrado: lo obtenido ya está en el stock' })
+  const step = { REQUESTED: 'orders.process', PENDING_APPROVAL: 'orders.approve', APPROVED: 'orders.process', SENT: 'orders.process', REJECTED: null, RECEIVED: null }[o.status]
+  if (!step || !can(step)) return null
+  return (
+    <Group mt="md" justify="flex-end" gap="sm">
+      {o.status === 'REQUESTED' && <Button onClick={open}>Completar proveedor y precios</Button>}
+      {o.status === 'PENDING_APPROVAL' && (
+        <>
+          <TextInput placeholder="Nota (opcional)" value={note} onChange={(e) => setNote(e.currentTarget.value)} aria-label="Nota de la decisión" />
+          <Button variant="light" color="cardio" onClick={() => reject.mutate(undefined)} loading={reject.isPending}>Rechazar</Button>
+          <Button onClick={() => approve.mutate(undefined)} loading={approve.isPending}>Aprobar</Button>
+        </>
+      )}
+      {o.status === 'APPROVED' && <Button onClick={() => send.mutate(undefined)} loading={send.isPending}>Marcar enviado al proveedor</Button>}
+      {o.status === 'SENT' && (
+        <Button onClick={() => receive.mutate(undefined)} loading={receive.isPending} disabled={o.lines.some((l) => l.obtained == null)}>Cerrar y cargar al stock</Button>
+      )}
+      <Modal opened={processing} onClose={close} title={`Completar pedido #${o.id}`} size="lg"><Process order={o} onClose={close} /></Modal>
+    </Group>
+  )
+}
+
+function OrderSheet({ o }: { o: Order }) {
   const step = o.status === 'REJECTED' ? 1 : STEPS.indexOf(o.status)
   return (
     <Sheet title={<>Pedido #{o.id}: {KIND_LABEL[o.kind].toLowerCase()} {o.priority === 'URGENT' && <Badge color="cardio" ml={6}>Urgente</Badge>}</>}
@@ -100,41 +151,9 @@ function OrderSheet({ o }: { o: Order }) {
         <Stepper.Step label="Recibido" />
       </Stepper>
       <Text size="sm" c="slate.7" mb="xs">Pedido el {fdatetime(o.requestedAt)}{o.notes ? `. ${o.notes}` : ''}{o.decisionNote ? `. Nota de gerencia: ${o.decisionNote}` : ''}</Text>
-      <Table fz="sm">
-        <Table.Thead><Table.Tr><Table.Th>Artículo</Table.Th><Table.Th>Cantidad</Table.Th><Table.Th>Stock actual</Table.Th><Table.Th>Precio</Table.Th>{o.status === 'SENT' && <Table.Th>¿Se obtuvo?</Table.Th>}</Table.Tr></Table.Thead>
-        <Table.Tbody>{o.lines.map((l) => (
-          <Table.Tr key={l.id}>
-            <Table.Td>{l.item}</Table.Td><Table.Td>{l.quantity} {l.unit}</Table.Td><Table.Td>{l.stock}</Table.Td>
-            <Table.Td>{l.unitPrice != null ? money(l.unitPrice) : '—'}</Table.Td>
-            {o.status === 'SENT' && (
-              <Table.Td>
-                {can('orders.process') ? (
-                  <Group gap={4}>
-                    <ActionIcon variant={l.obtained === true ? 'filled' : 'light'} aria-label="Se obtuvo" onClick={() => mark.mutate({ lineId: l.id, obtained: true })}><IconCheck size={15} /></ActionIcon>
-                    <ActionIcon variant={l.obtained === false ? 'filled' : 'light'} color="cardio" aria-label="No se obtuvo" onClick={() => mark.mutate({ lineId: l.id, obtained: false })}><IconX size={15} /></ActionIcon>
-                  </Group>
-                ) : l.obtained == null ? '—' : l.obtained ? 'Sí' : 'No'}
-              </Table.Td>
-            )}
-          </Table.Tr>
-        ))}</Table.Tbody>
-      </Table>
+      <OrderLines o={o} />
       {o.total > 0 && <Text ta="right" fw={700} mt="xs">Total: {money(o.total)}</Text>}
-      <Group mt="md" justify="flex-end" gap="sm">
-        {o.status === 'REQUESTED' && can('orders.process') && <Button onClick={open}>Completar proveedor y precios</Button>}
-        {o.status === 'PENDING_APPROVAL' && me.role === 'MANAGER' && (
-          <>
-            <TextInput placeholder="Nota (opcional)" value={note} onChange={(e) => setNote(e.currentTarget.value)} aria-label="Nota de la decisión" />
-            <Button variant="light" color="cardio" onClick={() => reject.mutate(undefined)} loading={reject.isPending}>Rechazar</Button>
-            <Button onClick={() => approve.mutate(undefined)} loading={approve.isPending}>Aprobar</Button>
-          </>
-        )}
-        {o.status === 'APPROVED' && can('orders.process') && <Button onClick={() => send.mutate(undefined)} loading={send.isPending}>Marcar enviado al proveedor</Button>}
-        {o.status === 'SENT' && can('orders.process') && (
-          <Button onClick={() => receive.mutate(undefined)} loading={receive.isPending} disabled={o.lines.some((l) => l.obtained == null)}>Cerrar y cargar al stock</Button>
-        )}
-      </Group>
-      <Modal opened={processing} onClose={close} title={`Completar pedido #${o.id}`} size="lg"><Process order={o} onClose={close} /></Modal>
+      <OrderActions o={o} />
     </Sheet>
   )
 }
@@ -144,17 +163,23 @@ export default function Orders() {
   const { can, me } = useSession()
   const [filter, setFilter] = useState('open')
   const [creating, { open, close }] = useDisclosure()
-  const list = useQuery({ queryKey: ['orders', filter], queryFn: () => api.get<Order[]>('/orders', { filter }) })
+  const [limit, setLimit] = useState(PAGE)
+  const list = useQuery({
+    queryKey: ['orders', filter, String(limit)], queryFn: () => api.get<Order[]>('/orders', { filter, limit }),
+    placeholderData: keepPreviousData,
+  })
   const myKind: Kind = me.role === 'HEAD_COOK' ? 'FOOD' : 'MEDICATION'
   return (
     <>
       <PageHeader title="Pedidos" description="La jefatura pide, administración completa proveedor y precios, la gerencia aprueba y al recibirlo se suma al stock."
         actions={can('orders.request') && <Button onClick={open} leftSection={<IconPlus size={16} />}>Nuevo pedido de {KIND_LABEL[myKind].toLowerCase()}</Button>} />
-      <SegmentedControl mb="md" value={filter} onChange={setFilter} data={[{ value: 'open', label: 'En curso' }, { value: 'closed', label: 'Cerrados' }, { value: 'all', label: 'Todos' }]} />
-      <Stack gap="lg">
-        {(list.data ?? []).length === 0 && !list.isLoading && <Empty>No hay pedidos en esta lista.</Empty>}
-        {(list.data ?? []).map((o) => <OrderSheet key={o.id} o={o} />)}
-      </Stack>
+      <SegmentedControl mb="md" value={filter} onChange={(v) => { setFilter(v); setLimit(PAGE) }} data={[{ value: 'open', label: 'En curso' }, { value: 'closed', label: 'Cerrados' }, { value: 'all', label: 'Todos' }]} />
+      <Results query={list} empty="No hay pedidos en esta lista.">{(rows) => (
+        <Stack gap="lg">
+          {rows.map((o) => <OrderSheet key={o.id} o={o} />)}
+          {rows.length >= limit && <Button variant="light" onClick={() => setLimit(limit + PAGE)}>Ver pedidos anteriores</Button>}
+        </Stack>
+      )}</Results>
       <Modal opened={creating} onClose={close} title={`Pedido de ${KIND_LABEL[myKind].toLowerCase()}`} size="lg">
         <NewOrder kind={myKind} onClose={close} />
       </Modal>

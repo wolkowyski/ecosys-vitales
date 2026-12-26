@@ -1,9 +1,9 @@
-import { Center, Loader } from '@mantine/core'
+import { Alert, Button, Center, Loader, Stack } from '@mantine/core'
 import { lazy, Suspense, type ReactNode } from 'react'
 import { Navigate, Route, Routes } from 'react-router-dom'
 import Layout from './Layout'
 import Login from './pages/Login'
-import { SessionProvider, useCurrentUser, useSession } from './session'
+import { SessionContext, useCurrentSession, useSession } from './session'
 
 const Home = lazy(() => import('./pages/Home'))
 const Residents = lazy(() => import('./pages/Residents'))
@@ -30,36 +30,53 @@ function Guard({ any, children }: { any: string[]; children: ReactNode }) {
   return children
 }
 
-export default function App() {
-  const { me, loading, onLogin } = useCurrentUser()
-  if (loading) return <Center h="100vh"><Loader /></Center>
-  if (!me) return <Login onLogin={onLogin} />
+function Pages() {
+  const { me } = useSession()
+  // With a temporary password the API only lets the person change it.
+  if (me.mustChangePassword) return <Account />
   return (
-    <SessionProvider me={me}>
+    <Routes>
+      <Route path="/" element={<Home />} />
+      <Route path="/residentes" element={<Guard any={['residents.read']}><Residents /></Guard>} />
+      <Route path="/residentes/nuevo" element={<Guard any={['residents.write']}><Admission /></Guard>} />
+      <Route path="/residentes/:id" element={<Guard any={['residents.read']}><ResidentPage /></Guard>} />
+      <Route path="/aprobaciones" element={<Guard any={['records.approve']}><Approvals /></Guard>} />
+      <Route path="/agenda" element={<Guard any={['appointments.read', 'activities.read']}><Agenda /></Guard>} />
+      <Route path="/cocina" element={<Guard any={['kitchen.read']}><Kitchen /></Guard>} />
+      <Route path="/alimentacion" element={<Guard any={['diets.manage', 'menus.write']}><Nutrition /></Guard>} />
+      <Route path="/inventario" element={<Guard any={['inventory.read']}><Inventory /></Guard>} />
+      <Route path="/pedidos" element={<Guard any={['orders.read']}><Orders /></Guard>} />
+      <Route path="/cuotas" element={<Guard any={['billing.read']}><Fees /></Guard>} />
+      <Route path="/informes" element={<Guard any={['reports.read']}><Reports /></Guard>} />
+      <Route path="/usuarios" element={<Guard any={['users.manage']}><Users /></Guard>} />
+      <Route path="/auditoria" element={<Guard any={['audit.read']}><Audit /></Guard>} />
+      <Route path="/chat" element={<Chat />} />
+      <Route path="/avisos" element={<NotificationsPage />} />
+      <Route path="/mi-cuenta" element={<Account />} />
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
+  )
+}
+
+export default function App() {
+  const { session, loading, error, retry, expired, enter } = useCurrentSession()
+  if (loading) return <Center h="100vh"><Loader /></Center>
+  if (error) {
+    return (
+      <Center h="100vh" p="md">
+        <Stack maw={420}>
+          <Alert color="cardio" variant="light" title="No se pudo abrir el sistema">{error.message}</Alert>
+          <Button onClick={retry}>Reintentar</Button>
+        </Stack>
+      </Center>
+    )
+  }
+  if (!session) return <Login onLogin={enter} expired={expired} />
+  return (
+    <SessionContext value={session}>
       <Layout>
-        <Suspense fallback={<Center py="xl"><Loader /></Center>}>
-          <Routes>
-            <Route path="/" element={<Home />} />
-            <Route path="/residentes" element={<Guard any={['residents.read']}><Residents /></Guard>} />
-            <Route path="/residentes/nuevo" element={<Guard any={['residents.write']}><Admission /></Guard>} />
-            <Route path="/residentes/:id" element={<Guard any={['residents.read']}><ResidentPage /></Guard>} />
-            <Route path="/aprobaciones" element={<Guard any={['records.approve']}><Approvals /></Guard>} />
-            <Route path="/agenda" element={<Guard any={['appointments.read', 'activities.read']}><Agenda /></Guard>} />
-            <Route path="/cocina" element={<Guard any={['kitchen.read']}><Kitchen /></Guard>} />
-            <Route path="/alimentacion" element={<Guard any={['diets.manage', 'menus.write']}><Nutrition /></Guard>} />
-            <Route path="/inventario" element={<Guard any={['inventory.read']}><Inventory /></Guard>} />
-            <Route path="/pedidos" element={<Guard any={['orders.read']}><Orders /></Guard>} />
-            <Route path="/cuotas" element={<Guard any={['billing.read']}><Fees /></Guard>} />
-            <Route path="/informes" element={<Guard any={['reports.read']}><Reports /></Guard>} />
-            <Route path="/usuarios" element={<Guard any={['users.manage']}><Users /></Guard>} />
-            <Route path="/auditoria" element={<Guard any={['audit.read']}><Audit /></Guard>} />
-            <Route path="/chat" element={<Chat />} />
-            <Route path="/avisos" element={<NotificationsPage />} />
-            <Route path="/mi-cuenta" element={<Account />} />
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
-        </Suspense>
+        <Suspense fallback={<Center py="xl"><Loader /></Center>}><Pages /></Suspense>
       </Layout>
-    </SessionProvider>
+    </SessionContext>
   )
 }

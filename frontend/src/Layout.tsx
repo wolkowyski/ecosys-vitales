@@ -52,16 +52,18 @@ const NAV: { group?: string; items: NavItem[] }[] = [
 
 function NotificationBell() {
   const navigate = useNavigate()
+  const [opened, { toggle, close }] = useDisclosure()
+  const go = (to: string) => { close(); navigate(to) }
   const notes = useQuery({
     queryKey: ['notifications'], queryFn: () => api.get<Notification[]>('/notifications', { limit: 40 }),
     refetchInterval: 60_000,
   })
   const unread = (notes.data ?? []).filter((n) => !n.read)
   return (
-    <Popover width={390} position="bottom-end" shadow="md">
+    <Popover width={390} position="bottom-end" shadow="md" opened={opened} onDismiss={close}>
       <Popover.Target>
         <Indicator label={unread.length} size={17} disabled={!unread.length} color="cardio" offset={5}>
-          <ActionIcon variant="subtle" color="slate" size="lg" aria-label={`Avisos: ${unread.length} sin leer`}>
+          <ActionIcon variant="subtle" color="slate" size="lg" onClick={toggle} aria-label={`Avisos: ${unread.length} sin leer`}>
             <IconBell size={21} />
           </ActionIcon>
         </Indicator>
@@ -73,7 +75,7 @@ function NotificationBell() {
             <UnstyledButton key={n.id} w="100%" p="sm" style={{ borderBottom: '1px solid var(--vital-line)' }}
               onClick={() => {
                 api.post(`/notifications/${n.id}/read`).then(() => notes.refetch())
-                if (n.link) navigate(n.link)
+                if (n.link) go(n.link)
               }}>
               <Text size="sm" fw={700}>{n.title}</Text>
               {n.body && <Text size="sm" c="slate.7" lineClamp={2}>{n.body}</Text>}
@@ -82,7 +84,7 @@ function NotificationBell() {
           ))}
         </ScrollArea.Autosize>
         <Group p="xs" justify="space-between">
-          <UnstyledButton fz="sm" c="eucalyptus.7" onClick={() => navigate('/avisos')}>Ver todos los avisos</UnstyledButton>
+          <UnstyledButton fz="sm" c="eucalyptus.7" onClick={() => go('/avisos')}>Ver todos los avisos</UnstyledButton>
           {unread.length > 0 && (
             <UnstyledButton fz="sm" c="slate.7" onClick={() => api.post('/notifications/read-all').then(() => notes.refetch())}>
               Marcar como leídos
@@ -98,7 +100,8 @@ export default function Layout({ children }: { children: ReactNode }) {
   const { me, can, logout } = useSession()
   const [opened, { toggle, close }] = useDisclosure()
   const location = useLocation()
-  const chat = useQuery({ queryKey: ['chat'], queryFn: () => api.get<Channel[]>('/chat'), refetchInterval: 30_000 })
+  const ready = !me.mustChangePassword
+  const chat = useQuery({ queryKey: ['chat'], queryFn: () => api.get<Channel[]>('/chat'), refetchInterval: 30_000, enabled: ready })
   const unreadChat = (chat.data ?? []).reduce((sum, c) => sum + c.unread, 0)
   const isActive = (to: string) => (to === '/' ? location.pathname === '/' : location.pathname.startsWith(to))
 
@@ -118,7 +121,7 @@ export default function Layout({ children }: { children: ReactNode }) {
             <Text fw={800} fz={20} c="slate.9" style={{ letterSpacing: '-0.01em', whiteSpace: 'nowrap' }}>EcoSys Vitales</Text>
           </Group>
           <Group gap="md" wrap="nowrap">
-            <NotificationBell />
+            {ready && <NotificationBell />}
             <Menu position="bottom-end" width={230}>
               <Menu.Target>
                 <UnstyledButton aria-label="Menú de usuario">
@@ -140,7 +143,7 @@ export default function Layout({ children }: { children: ReactNode }) {
 
       <AppShell.Navbar p="sm" style={{ borderRight: '1px solid var(--vital-line)' }}>
         <AppShell.Section grow component={ScrollArea}>
-          {NAV.map(({ group, items }) => {
+          {ready && NAV.map(({ group, items }) => {
             const visible = items.filter((item) => !item.can || item.can.some(can))
             if (!visible.length) return null
             return (
@@ -150,11 +153,11 @@ export default function Layout({ children }: { children: ReactNode }) {
               </Stack>
             )
           })}
-          {link({ to: '/chat', label: 'Chat del equipo', icon: IconMessages },
+          {ready && link({ to: '/chat', label: 'Chat del equipo', icon: IconMessages },
             unreadChat ? <Badge size="sm" color="cardio" circle>{unreadChat}</Badge> : undefined)}
         </AppShell.Section>
         <AppShell.Section>
-          {me.mustChangePassword && (
+          {!ready && (
             <Badge color="marigold" variant="filled" fullWidth component={Link} to="/mi-cuenta" style={{ cursor: 'pointer' }}>
               Cambiá tu contraseña temporal
             </Badge>

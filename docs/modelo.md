@@ -101,7 +101,10 @@ erDiagram
 
 El ERS pide (NF 1.4) que varios usuarios trabajen a la vez sin romper los datos. Los lugares donde dos personas pueden chocar:
 
+- **Camas:** recepción y gerencia alojan a dos personas en la última cama. Se bloquea la fila de la habitación antes de contar las ocupadas: entra una y la otra recibe la sugerencia de la lista de espera.
 - **Stock:** dos enfermeros usan las últimas unidades al mismo tiempo. Se bloquea la fila del artículo (`SELECT … FOR UPDATE`) y la base además rechaza cantidades negativas. El test `concurrentConsumptionNeverOversells` lanza 20 usos simultáneos sobre 10 unidades: se aceptan exactamente 10.
 - **Ficha médica:** la jefa y un enfermero editan a la vez. Cada edición dice sobre qué versión se hizo; si la ficha cambió mientras tanto, la segunda se rechaza con un mensaje para recargar, en lugar de pisar el cambio del otro.
-- **Aprobaciones:** si la ficha cambió después de que se pidió un cambio sensible, aprobarlo aplicaría algo pensado sobre datos viejos, así que se rechaza.
+- **Aprobaciones:** si la ficha cambió después de que se pidió un cambio sensible, aprobarlo aplicaría algo pensado sobre datos viejos, así que se rechaza. El pedido también se bloquea: si la jefa aprueba y la gerencia rechaza al mismo tiempo, vale lo primero que llegó.
+- **Dieta, turnos y egreso de un residente:** se bloquea la fila del residente. Así queda una sola dieta actual y no hay dos turnos a la misma hora. El egreso cancela los turnos que faltan y libera los lugares en actividades.
 - **Pedidos, cupos de actividades y cobro de cuotas:** bloqueo de fila; cobrar dos veces la misma cuota devuelve 409.
+- **Cuotas del mes, chat y avisos:** se crean la primera vez que alguien los abre. Se insertan con `ON CONFLICT`, así que dos personas pueden abrirlos a la vez.

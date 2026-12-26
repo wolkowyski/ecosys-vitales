@@ -1,13 +1,20 @@
 import dayjs from 'dayjs'
 import 'dayjs/locale/es'
+import customParseFormat from 'dayjs/plugin/customParseFormat'
 import relativeTime from 'dayjs/plugin/relativeTime'
 
 dayjs.locale('es')
 dayjs.extend(relativeTime)
+dayjs.extend(customParseFormat)
 
-const moneyFormat = new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', maximumFractionDigits: 0 })
+const pesos = (digits: number) => new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', minimumFractionDigits: digits, maximumFractionDigits: digits })
+const whole = pesos(0)
+const withCents = pesos(2)
 
-export const money = (value: string | number | null | undefined) => moneyFormat.format(Number(value ?? 0))
+export const money = (value: string | number | null | undefined) => {
+  const amount = Number(value ?? 0)
+  return (Number.isInteger(amount) ? whole : withCents).format(amount)
+}
 export const fdate = (value: string | null | undefined) => (value ? dayjs(value).format('DD/MM/YYYY') : '—')
 export const fdatetime = (value: string | null | undefined) => (value ? dayjs(value).format('DD/MM/YYYY HH:mm') : '—')
 export const ftime = (value: string) => dayjs(value).format('HH:mm')
@@ -17,6 +24,16 @@ export const fmonth = (value: string) => {
   return text.charAt(0).toUpperCase() + text.slice(1)
 }
 export const isoDay = (d: Date | dayjs.Dayjs | string) => dayjs(d).format('YYYY-MM-DD')
+export const today = () => isoDay(dayjs())
+
+/** A date typed by hand: day, month and year, with or without zeros. By default 05/06/1940 was read as the 6th of May. */
+export const typedDate = (text: string) => {
+  const date = dayjs(text.trim().replace(/[-.]/g, '/'), ['DD/MM/YYYY', 'D/M/YYYY'], true)
+  return date.isValid() ? isoDay(date) : null
+}
+
+/** Without accents or capitals, to search: "losartan" finds "Losartán". */
+export const plain = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
 
 export const RESIDENT_STATUS: Record<string, { label: string; color: string }> = {
   ACTIVE: { label: 'Alojado', color: 'eucalyptus' },

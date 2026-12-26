@@ -288,9 +288,9 @@ export interface Summary {
     ordersReceived: number
   }
   admissionsByMonth: { month: string; admissions: number; discharges: number }[]
-  medicationUse: Record<string, string | number>[]
-  staffActivity: Record<string, string | number>[]
-  ageGroups: Record<string, string | number>[]
+  medicationUse: { item: string; units: number; unit: string }[]
+  staffActivity: { name: string; role: string; careNotes: number; medicationGiven: number }[]
+  ageGroups: { group: string; residents: number }[]
 }
 
 export interface UserOut {

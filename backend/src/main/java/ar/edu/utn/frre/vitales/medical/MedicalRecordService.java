@@ -2,9 +2,9 @@ package ar.edu.utn.frre.vitales.medical;
 
 import java.time.Clock;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -41,6 +41,8 @@ public class MedicalRecordService {
     public record Applied(int version, Long pendingRequestId, List<String> appliedFields, List<String> pendingFields) {}
 
     private static final TypeReference<List<ClinicalData.Medication>> MEDICATIONS = new TypeReference<>() {};
+    private static final Map<String, String> LABELS = Map.of("bloodType", "grupo sanguíneo",
+            "diagnoses", "diagnósticos", "allergies", "alergias", "medications", "medicación");
     private static final List<Role> APPROVERS = List.of(Role.MANAGER, Role.HEAD_NURSE);
 
     private final MedicalRepositories.Records records;
@@ -111,7 +113,7 @@ public class MedicalRecordService {
         }
         List<String> sensitive = changed.stream().filter(ClinicalData.SENSITIVE::contains).toList();
         List<String> direct = changed.stream().filter(f -> !ClinicalData.SENSITIVE.contains(f)).toList();
-        String why = reason == null || reason.isBlank() ? "Actualización de la ficha" : reason.trim();
+        String why = blank(reason) ? "Actualización de la ficha" : reason.trim();
 
         if (user.getRole() == Role.NURSE && !sensitive.isEmpty()) {
             // Apply the harmless part now; the sensitive part waits for approval.
@@ -124,21 +126,25 @@ public class MedicalRecordService {
             notifications.toRoles(APPROVERS, "clinical_approval",
                     "Cambio clínico para aprobar: " + resident.fullName(),
                     user.getFullName() + " propone cambiar " + labels(sensitive) + ". Motivo: " + why,
-                    "/aprobaciones", null);
+                    "/aprobaciones");
             audit.record(user.getId(), "change_request", "medical_record", record.getId(),
                     Map.of("request_id", request.getId(), "fields", sensitive));
             return new Applied(record.getVersion(), request.getId(), direct, sensitive);
         }
 
         saveVersion(record, proposed, user, why);
+        reportSensitive(user, resident, sensitive, why);
+        return new Applied(record.getVersion(), null, changed, List.of());
+    }
+
+    /** RSW 1.2.5: important clinical changes are reported to the manager and the head nurse. */
+    private void reportSensitive(AppUser user, Resident resident, List<String> sensitive, String why) {
         if (!sensitive.isEmpty()) {
-            // RSW 1.2.5: important clinical changes are reported to the manager and the head nurse.
             notifications.toRoles(APPROVERS.stream().filter(r -> r != user.getRole()).toList(), "clinical_change",
                     "Se modificó la ficha de " + resident.fullName(),
                     user.getFullName() + " cambió " + labels(sensitive) + ". Motivo: " + why,
-                    "/residentes/" + resident.getId(), null);
+                    "/residentes/" + resident.getId());
         }
-        return new Applied(record.getVersion(), null, changed, List.of());
     }
 
     @Transactional
@@ -154,8 +160,7 @@ public class MedicalRecordService {
         saveVersion(record, target, user, "Aprobación del pedido #" + request.getId() + ": " + request.getReason());
         request.decide(ChangeRequest.Status.APPROVED, user.getId(), clock.instant(), note);
         notifications.toUser(request.getRequestedBy(), "clinical_decision", "Se aprobó tu cambio en una ficha",
-                user.getFullName() + " aprobó el pedido #" + request.getId(), "/residentes/" + record.getResidentId(),
-                null);
+                user.getFullName() + " aprobó el pedido #" + request.getId(), "/residentes/" + record.getResidentId());
         audit.record(user.getId(), "approve", "change_request", request.getId(), Map.of("fields", changed));
         return new Applied(record.getVersion(), null, changed, List.of());
     }
@@ -167,28 +172,28 @@ public class MedicalRecordService {
         request.decide(ChangeRequest.Status.REJECTED, user.getId(), clock.instant(), note);
         notifications.toUser(request.getRequestedBy(), "clinical_decision", "Se rechazó tu cambio en una ficha",
                 user.getFullName() + " rechazó el pedido #" + request.getId()
-                        + (note == null || note.isBlank() ? "" : ": " + note),
-                "/residentes/" + record.getResidentId(), null);
+                        + (blank(note) ? "" : ": " + note), "/residentes/" + record.getResidentId());
         audit.record(user.getId(), "reject", "change_request", request.getId(), Map.of("note", note == null ? "" : note));
     }
 
     /** RSW 1.1.10: restoring an earlier version creates a new one (history is never rewritten). */
     @Transactional
     public Applied revert(AppUser user, Long residentId, int version, String reason) {
-        access.require(user, residentId);
+        Resident resident = access.require(user, residentId);
         MedicalRecord record = records.lockByResidentId(residentId).orElseThrow();
         MedicalRecordVersion old = versions.findByRecordIdAndVersion(record.getId(), version)
                 .orElseThrow(() -> ApiException.notFound("Versión"));
         ClinicalData target = parse(old.getSnapshot());
         List<String> changed = target.changedFields(data(record));
-        saveVersion(record, target, user, "Restauración de la versión " + version
-                + (reason == null || reason.isBlank() ? "" : ": " + reason));
+        String why = "Restauración de la versión " + version + (blank(reason) ? "" : ": " + reason);
+        saveVersion(record, target, user, why);
+        reportSensitive(user, resident, changed.stream().filter(ClinicalData.SENSITIVE::contains).toList(), why);
         audit.record(user.getId(), "revert", "medical_record", record.getId(), Map.of("to_version", version));
         return new Applied(record.getVersion(), null, changed, List.of());
     }
 
     private ChangeRequest pending(Long requestId) {
-        ChangeRequest request = requests.findById(requestId).orElseThrow(() -> ApiException.notFound("Pedido"));
+        ChangeRequest request = requests.lock(requestId).orElseThrow(() -> ApiException.notFound("Pedido"));
         if (request.getStatus() != ChangeRequest.Status.PENDING) {
             throw ApiException.conflict("El pedido ya fue resuelto");
         }
@@ -205,20 +210,12 @@ public class MedicalRecordService {
                 Map.of("version", next, "reason", reason));
     }
 
-    static String labels(List<String> fields) {
-        List<String> names = new ArrayList<>();
-        for (String f : fields) {
-            names.add(switch (f) {
-                case "bloodType" -> "grupo sanguíneo";
-                case "diagnoses" -> "diagnósticos";
-                case "allergies" -> "alergias";
-                case "medications" -> "medicación";
-                case "mobility" -> "movilidad";
-                case "clinicalSummary" -> "resumen clínico";
-                case "observations" -> "observaciones";
-                default -> f;
-            });
-        }
-        return String.join(", ", names);
+    private static boolean blank(String text) {
+        return text == null || text.isBlank();
+    }
+
+    /** The names of sensitive fields, for the notices. */
+    private static String labels(List<String> sensitive) {
+        return sensitive.stream().map(LABELS::get).collect(Collectors.joining(", "));
     }
 }

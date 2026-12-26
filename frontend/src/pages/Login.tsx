@@ -1,6 +1,7 @@
-import { Alert, Box, Button, Group, PasswordInput, PinInput, Stack, Table, Text, TextInput, Title } from '@mantine/core'
+import { Alert, Box, Button, Group, PasswordInput, PinInput, Stack, Table, Text, TextInput, Title, UnstyledButton } from '@mantine/core'
+import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
-import { api, tokenStore, type LoginResult } from '../api'
+import { api, type LoginResult } from '../api'
 import { PulseMark } from '../components'
 
 const DEMO = [
@@ -12,7 +13,8 @@ const DEMO = [
   ['administracion', 'Administración'],
 ]
 
-export default function Login({ onLogin }: { onLogin: () => void }) {
+export default function Login({ onLogin, expired }: { onLogin: (token: string) => void; expired: boolean }) {
+  const health = useQuery({ queryKey: ['health'], queryFn: () => api.get<{ demo: boolean }>('/health'), staleTime: Infinity })
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [mfaToken, setMfaToken] = useState<string | null>(null)
@@ -25,8 +27,7 @@ export default function Login({ onLogin }: { onLogin: () => void }) {
       setMfaToken(result.mfaToken)
       return
     }
-    tokenStore.set(result.accessToken!)
-    onLogin()
+    onLogin(result.accessToken!)
   }
 
   const submit = async (e: React.FormEvent) => {
@@ -72,6 +73,7 @@ export default function Login({ onLogin }: { onLogin: () => void }) {
                   aria-label="Código de 6 dígitos" />
               </Stack>
             )}
+            {expired && !error && <Alert color="marigold" variant="light">Tu sesión terminó. Volvé a ingresar para seguir.</Alert>}
             {error && <Alert color="cardio" variant="light">{error}</Alert>}
             <Button type="submit" loading={busy} disabled={!!mfaToken && code.length !== 6}>
               {mfaToken ? 'Verificar código' : 'Ingresar'}
@@ -83,19 +85,21 @@ export default function Login({ onLogin }: { onLogin: () => void }) {
             )}
           </Stack>
         </form>
-        <Stack gap={4}>
-          <Text size="sm" c="slate.7">Usuarios de demostración (contraseña <b>vitales</b>):</Text>
-          <Table fz="sm" verticalSpacing={2} withRowBorders={false}>
-            <Table.Tbody>
-              {DEMO.map(([user, role]) => (
-                <Table.Tr key={user} style={{ cursor: 'pointer' }} onClick={() => { setUsername(user); setPassword('vitales') }}>
-                  <Table.Td ff="monospace" w={140}>{user}</Table.Td>
-                  <Table.Td c="slate.7">{role}</Table.Td>
-                </Table.Tr>
-              ))}
-            </Table.Tbody>
-          </Table>
-        </Stack>
+        {health.data?.demo && (
+          <Stack gap={4}>
+            <Text size="sm" c="slate.7">Usuarios de demostración (contraseña <b>vitales</b>):</Text>
+            <Table fz="sm" verticalSpacing={2} withRowBorders={false}>
+              <Table.Tbody>
+                {DEMO.map(([user, role]) => (
+                  <Table.Tr key={user} style={{ cursor: 'pointer' }} onClick={() => { setUsername(user); setPassword('vitales') }}>
+                    <Table.Td w={140}><UnstyledButton ff="monospace" fz="sm">{user}</UnstyledButton></Table.Td>
+                    <Table.Td c="slate.7">{role}</Table.Td>
+                  </Table.Tr>
+                ))}
+              </Table.Tbody>
+            </Table>
+          </Stack>
+        )}
       </Stack>
     </Box>
   )

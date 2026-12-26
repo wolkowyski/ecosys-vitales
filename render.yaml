@@ -1,6 +1,6 @@
 # Render Blueprint: one web service built from the Dockerfile.
 # The PostgreSQL database is external (e.g. Neon free tier). Spring needs the JDBC form
-# of the URL and the user and password apart: see "Deploy" in the README.
+# of the URL and the user and password apart: see "With your own data" in the README.
 services:
   - type: web
     name: ecosys-vitales

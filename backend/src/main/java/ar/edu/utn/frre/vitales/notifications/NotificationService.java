@@ -19,6 +19,8 @@ public class NotificationService {
     public record NotificationOut(Long id, Instant createdAt, String kind, String title, String body, String link,
                                   boolean read) {}
 
+    private static final int TITLE_LENGTH = 200;
+
     private final NotificationRepository repository;
     private final Clock clock;
 
@@ -27,45 +29,43 @@ public class NotificationService {
         this.clock = clock;
     }
 
-    public void toUser(Long userId, String kind, String title, String body, String link, String dedupeKey) {
-        if (dedupeKey == null || !repository.existsByDedupeKey(dedupeKey)) {
-            repository.save(new Notification(clock.instant(), userId, null, kind, title, body, link, dedupeKey));
+    public void toUser(Long userId, String kind, String title, String body, String link) {
+        repository.save(new Notification(clock.instant(), userId, null, kind, fit(title), body, link));
+    }
+
+    /** One notice per role; each user with that role sees it. */
+    public void toRoles(List<Role> roles, String kind, String title, String body, String link) {
+        for (Role role : roles) {
+            repository.save(new Notification(clock.instant(), null, role, kind, fit(title), body, link));
         }
     }
 
-    /** One notice per role (each user with that role sees it). Returns false if it already existed. */
-    public boolean toRoles(List<Role> roles, String kind, String title, String body, String link, String dedupeKey) {
-        boolean created = false;
+    /** Like {@link #toRoles}, but only the first time for each {@code key}. */
+    public void toRolesOnce(List<Role> roles, String kind, String title, String body, String link, String key) {
         for (Role role : roles) {
-            String key = dedupeKey == null ? null : dedupeKey + ":" + role.name();
-            if (key == null || !repository.existsByDedupeKey(key)) {
-                repository.save(new Notification(clock.instant(), null, role, kind, title, body, link, key));
-                created = true;
-            }
+            repository.insertOnce(clock.instant(), role.name(), kind, fit(title), body, link, key + ":" + role.name());
         }
-        return created;
+    }
+
+    private static String fit(String title) {
+        return title.length() <= TITLE_LENGTH ? title : title.substring(0, TITLE_LENGTH - 1) + "…";
     }
 
     @Transactional(readOnly = true)
     public List<NotificationOut> forUser(AppUser user, int limit) {
-        Set<Long> read = repository.readBy(user.getId());
-        return repository.visibleTo(user.getId(), user.getRole(), PageRequest.of(0, limit)).stream()
-                .map(n -> new NotificationOut(n.getId(), n.getCreatedAt(), n.getKind(), n.getTitle(), n.getBody(),
-                        n.getLink(), read.contains(n.getId())))
-                .toList();
+        List<Notification> found = repository.visibleTo(user.getId(), user.getRole(), PageRequest.of(0, limit));
+        Set<Long> read = repository.readAmong(user.getId(), found.stream().map(Notification::getId).toList());
+        return found.stream().map(n -> new NotificationOut(n.getId(), n.getCreatedAt(), n.getKind(), n.getTitle(),
+                n.getBody(), n.getLink(), read.contains(n.getId()))).toList();
     }
 
     @Transactional
-    public void markRead(Long notificationId, Long userId) {
-        repository.markRead(notificationId, userId);
+    public void markRead(Long notificationId, AppUser user) {
+        repository.markRead(notificationId, user.getId(), user.getRole().name());
     }
 
     @Transactional
     public void markAllRead(AppUser user) {
-        forUser(user, 500).stream().filter(n -> !n.read()).forEach(n -> repository.markRead(n.id(), user.getId()));
-    }
-
-    public Instant now() {
-        return clock.instant();
+        repository.markAllRead(user.getId(), user.getRole().name());
     }
 }

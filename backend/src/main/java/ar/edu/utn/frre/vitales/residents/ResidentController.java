@@ -4,20 +4,15 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.time.Period;
-import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 import jakarta.validation.Valid;
-import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotNull;
-import jakarta.validation.constraints.Past;
-import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
 import org.springframework.http.HttpStatus;
@@ -36,7 +31,8 @@ import org.springframework.web.bind.annotation.RestController;
 
 import ar.edu.utn.frre.vitales.common.ApiException;
 import ar.edu.utn.frre.vitales.common.AuditService;
-import ar.edu.utn.frre.vitales.medical.ClinicalData;
+import ar.edu.utn.frre.vitales.common.CountById;
+import ar.edu.utn.frre.vitales.common.Search;
 import ar.edu.utn.frre.vitales.nutrition.NutritionEntities.DietType;
 import ar.edu.utn.frre.vitales.nutrition.NutritionEntities.ResidentDiet;
 import ar.edu.utn.frre.vitales.nutrition.NutritionRepositories;
@@ -44,22 +40,13 @@ import ar.edu.utn.frre.vitales.security.CurrentUser;
 import ar.edu.utn.frre.vitales.security.Role;
 import ar.edu.utn.frre.vitales.users.AppUser;
 import ar.edu.utn.frre.vitales.users.AppUserRepository;
+import ar.edu.utn.frre.vitales.users.UserNames;
 
 /** RU1: residents, rooms, family doctors, waiting list and nurse assignments. */
 @RestController
 @RequestMapping("/api")
 public class ResidentController {
 
-    public record AdmissionIn(@NotBlank @Size(max = 60) String firstName, @NotBlank @Size(max = 60) String lastName,
-                              @NotBlank @Pattern(regexp = "\\d{7,8}", message = "debe tener 7 u 8 números") String dni,
-                              @NotNull @Past LocalDate birthDate, String phone, String address,
-                              @NotBlank String emergencyContact, @NotBlank String emergencyPhone,
-                              @NotNull Long roomId, Long physicianId,
-                              @NotNull @DecimalMin("1") BigDecimal monthlyFee, Long dietId, String dietObjective,
-                              @NotNull ResidentService.Documents documents, @Valid ClinicalData clinical) {}
-    public record ResidentUpdate(String firstName, String lastName, @Past LocalDate birthDate, String phone,
-                                 String address, String emergencyContact, String emergencyPhone,
-                                 @DecimalMin("1") BigDecimal monthlyFee, Long roomId, Long physicianId) {}
     public record Discharge(@NotBlank @Size(max = 200) String reason) {}
     public record ResidentRow(Long id, String firstName, String lastName, String dni, int age, String room,
                               String physician, String status, LocalDate admittedOn, String diet, boolean specialDiet,
@@ -72,8 +59,10 @@ public class ResidentController {
                               String dietObjective, List<NurseOut> nurses) {}
     public record NurseOut(Long id, String name, String role, long residents) {}
     public record RoomOut(Long id, String number, int floor, int beds, long free, List<String> occupants) {}
-    public record PhysicianIn(@NotBlank String fullName, String specialty, String phone) {}
-    public record WaitIn(@NotBlank String fullName, String contact, String notes) {}
+    public record PhysicianIn(@NotBlank @Size(max = 120) String fullName, @Size(max = 80) String specialty,
+                              @Size(max = 30) String phone) {}
+    public record WaitIn(@NotBlank @Size(max = 120) String fullName, @Size(max = 120) String contact,
+                         @Size(max = 300) String notes) {}
 
     private final ResidentService service;
     private final ResidentRepositories.Residents residents;
@@ -84,6 +73,7 @@ public class ResidentController {
     private final NutritionRepositories.ResidentDiets residentDiets;
     private final NutritionRepositories.Diets diets;
     private final AppUserRepository users;
+    private final UserNames names;
     private final ClinicalAccess access;
     private final CurrentUser current;
     private final AuditService audit;
@@ -93,8 +83,8 @@ public class ResidentController {
                               ResidentRepositories.Rooms rooms, ResidentRepositories.Physicians physicians,
                               ResidentRepositories.Waitlist waitlist, ResidentRepositories.Assignments assignments,
                               NutritionRepositories.ResidentDiets residentDiets, NutritionRepositories.Diets diets,
-                              AppUserRepository users, ClinicalAccess access, CurrentUser current, AuditService audit,
-                              Clock clock) {
+                              AppUserRepository users, UserNames names, ClinicalAccess access, CurrentUser current,
+                              AuditService audit, Clock clock) {
         this.service = service;
         this.residents = residents;
         this.rooms = rooms;
@@ -104,6 +94,7 @@ public class ResidentController {
         this.residentDiets = residentDiets;
         this.diets = diets;
         this.users = users;
+        this.names = names;
         this.access = access;
         this.current = current;
         this.audit = audit;
@@ -123,31 +114,29 @@ public class ResidentController {
             case "pending" -> List.of(Resident.Status.PENDING_REVIEW);
             default -> List.of(Resident.Status.ACTIVE, Resident.Status.PENDING_REVIEW);
         };
-        List<Resident> found = residents.findByStatusInOrderByLastNameAscFirstNameAsc(statuses);
-        if (access.restrictedToAssigned(user)) {
-            Set<Long> mine = access.assignedTo(user);
-            found = found.stream().filter(r -> mine.contains(r.getId())).toList();
-        }
-        String term = q == null ? "" : q.trim().toLowerCase();
-        if (!term.isEmpty()) {
-            found = found.stream().filter(r -> r.getDni().contains(term) || r.fullName().toLowerCase().contains(term)
-                    || (r.getRoom() != null && r.getRoom().getNumber().toLowerCase().equals(term))).toList();
-        }
-        Map<Long, String> dietNames = diets.findAll().stream().collect(Collectors.toMap(DietType::getId, DietType::getName));
-        Set<Long> specialDiets = diets.findAll().stream().filter(DietType::isSpecial).map(DietType::getId)
-                .collect(Collectors.toSet());
-        Map<Long, Long> currentDiet = new HashMap<>();
-        residentDiets.findByEndDateIsNullAndResidentIdIn(found.stream().map(Resident::getId).toList())
-                .forEach(d -> currentDiet.put(d.getResidentId(), d.getDietId()));
-        Map<Long, String> userNames = names();
-        Map<Long, List<String>> nursesByResident = assignments.findAll().stream().collect(Collectors.groupingBy(
+        Set<Long> mine = access.restrictedToAssigned(user) ? access.assignedTo(user) : null;
+        Predicate<String> matches = Search.words(q);
+        String room = q == null ? "" : q.trim();
+        List<Resident> found = residents.findByStatusInOrderByLastNameAscFirstNameAsc(statuses).stream()
+                .filter(r -> mine == null || mine.contains(r.getId()))
+                .filter(r -> matches.test(r.fullName()) || matches.test(r.getDni()) || r.roomNumber().equalsIgnoreCase(room))
+                .toList();
+
+        List<Long> ids = found.stream().map(Resident::getId).toList();
+        Map<Long, DietType> dietById = diets.findAll().stream().collect(Collectors.toMap(DietType::getId, Function.identity()));
+        Map<Long, DietType> dietOf = residentDiets.findByEndDateIsNullAndResidentIdIn(ids).stream()
+                .collect(Collectors.toMap(ResidentDiet::getResidentId, d -> dietById.get(d.getDietId()), (a, b) -> a));
+        Map<Long, String> userNames = names.all();
+        Map<Long, List<String>> nursesOf = assignments.findByResidentIdIn(ids).stream().collect(Collectors.groupingBy(
                 NurseAssignment::getResidentId, Collectors.mapping(a -> userNames.get(a.getNurseId()), Collectors.toList())));
         LocalDate today = LocalDate.now(clock);
-        return found.stream().map(r -> new ResidentRow(r.getId(), r.getFirstName(), r.getLastName(), r.getDni(),
-                Period.between(r.getBirthDate(), today).getYears(), r.getRoom() == null ? "-" : r.getRoom().getNumber(),
-                r.getPhysician() == null ? null : r.getPhysician().getFullName(), r.getStatus().name(), r.getAdmittedOn(),
-                dietNames.get(currentDiet.get(r.getId())), specialDiets.contains(currentDiet.get(r.getId())),
-                nursesByResident.getOrDefault(r.getId(), List.of()))).toList();
+        return found.stream().map(r -> {
+            DietType diet = dietOf.get(r.getId());
+            return new ResidentRow(r.getId(), r.getFirstName(), r.getLastName(), r.getDni(), r.ageOn(today),
+                    r.roomNumber(), r.physicianName(), r.getStatus().name(), r.getAdmittedOn(),
+                    diet == null ? null : diet.getName(), diet != null && diet.isSpecial(),
+                    nursesOf.getOrDefault(r.getId(), List.of()));
+        }).toList();
     }
 
     @GetMapping("/residents/{id}")
@@ -162,11 +151,8 @@ public class ResidentController {
     @PreAuthorize("hasAuthority('residents.write')")
     @ResponseStatus(HttpStatus.CREATED)
     @Transactional
-    public ResidentOut admit(@Valid @RequestBody AdmissionIn b) {
-        Resident r = service.admit(current.get(), new ResidentService.Admission(b.firstName(), b.lastName(), b.dni(),
-                b.birthDate(), b.phone(), b.address(), b.emergencyContact(), b.emergencyPhone(), b.roomId(),
-                b.physicianId(), b.monthlyFee(), b.dietId(), b.dietObjective(), b.documents(), b.clinical()));
-        return out(r);
+    public ResidentOut admit(@Valid @RequestBody ResidentService.Admission body) {
+        return out(service.admit(current.get(), body));
     }
 
     /** RSW 1.1.3: the manager reviews and confirms a new resident. */
@@ -180,19 +166,8 @@ public class ResidentController {
     @PatchMapping("/residents/{id}")
     @PreAuthorize("hasAuthority('residents.write')")
     @Transactional
-    public ResidentOut update(@PathVariable Long id, @Valid @RequestBody ResidentUpdate b) {
-        AppUser user = current.get();
-        access.require(user, id);
-        Map<String, Object> changes = new LinkedHashMap<>();
-        if (b.firstName() != null) changes.put("firstName", b.firstName().trim());
-        if (b.lastName() != null) changes.put("lastName", b.lastName().trim());
-        if (b.birthDate() != null) changes.put("birthDate", b.birthDate());
-        if (b.phone() != null) changes.put("phone", b.phone());
-        if (b.address() != null) changes.put("address", b.address());
-        if (b.emergencyContact() != null) changes.put("emergencyContact", b.emergencyContact());
-        if (b.emergencyPhone() != null) changes.put("emergencyPhone", b.emergencyPhone());
-        if (b.monthlyFee() != null) changes.put("monthlyFee", b.monthlyFee());
-        return out(service.update(user, id, changes, b.roomId(), b.physicianId()));
+    public ResidentOut update(@PathVariable Long id, @Valid @RequestBody ResidentService.Changes body) {
+        return out(service.update(current.get(), id, body));
     }
 
     @PostMapping("/residents/{id}/discharge")
@@ -213,9 +188,11 @@ public class ResidentController {
                 .filter(r -> r.getRoom() != null)
                 .collect(Collectors.groupingBy(r -> r.getRoom().getId(), Collectors.mapping(Resident::fullName,
                         Collectors.toList())));
-        return rooms.findAllByOrderByNumberAsc().stream().map(room -> new RoomOut(room.getId(), room.getNumber(),
-                room.getFloor(), room.getBeds(), service.freeBeds(room), occupants.getOrDefault(room.getId(), List.of())))
-                .toList();
+        return rooms.findAllByOrderByNumberAsc().stream().map(room -> {
+            List<String> inside = occupants.getOrDefault(room.getId(), List.of());
+            return new RoomOut(room.getId(), room.getNumber(), room.getFloor(), room.getBeds(),
+                    room.getBeds() - inside.size(), inside);
+        }).toList();
     }
 
     @GetMapping("/physicians")
@@ -266,18 +243,20 @@ public class ResidentController {
     @PreAuthorize("hasAuthority('residents.read')")
     @Transactional(readOnly = true)
     public List<NurseOut> nurses() {
-        Map<Long, Long> counts = assignments.findAll().stream()
-                .collect(Collectors.groupingBy(NurseAssignment::getNurseId, Collectors.counting()));
-        return users.findByRoleInAndActiveTrue(List.of(Role.NURSE, Role.HEAD_NURSE)).stream()
-                .map(u -> new NurseOut(u.getId(), u.getFullName(), u.getRole().label(), counts.getOrDefault(u.getId(), 0L)))
-                .toList();
+        return nurses(users.findByRoleInAndActiveTrue(List.of(Role.NURSE, Role.HEAD_NURSE)));
+    }
+
+    private List<NurseOut> nurses(List<AppUser> staff) {
+        Map<Long, Long> residentsOf = CountById.toMap(assignments.residentsByNurse());
+        return staff.stream().map(u -> new NurseOut(u.getId(), u.getFullName(), u.getRole().label(),
+                residentsOf.getOrDefault(u.getId(), 0L))).toList();
     }
 
     @PostMapping("/residents/{id}/nurses/{nurseId}")
     @PreAuthorize("hasAuthority('nurses.assign')")
     @Transactional
     public ResidentOut assign(@PathVariable Long id, @PathVariable Long nurseId) {
-        Resident r = residents.findById(id).orElseThrow(() -> ApiException.notFound("Residente"));
+        Resident r = access.lock(current.get(), id);
         AppUser nurse = users.findById(nurseId).orElseThrow(() -> ApiException.notFound("Enfermero"));
         if (nurse.getRole() != Role.NURSE && nurse.getRole() != Role.HEAD_NURSE) {
             throw ApiException.invalid("Solo se pueden asignar enfermeros");
@@ -294,7 +273,7 @@ public class ResidentController {
     @PreAuthorize("hasAuthority('nurses.assign')")
     @Transactional
     public ResidentOut unassign(@PathVariable Long id, @PathVariable Long nurseId) {
-        Resident r = residents.findById(id).orElseThrow(() -> ApiException.notFound("Residente"));
+        Resident r = access.require(current.get(), id);
         NurseAssignment a = assignments.findByNurseIdAndResidentId(nurseId, id)
                 .orElseThrow(() -> ApiException.notFound("Asignación"));
         assignments.delete(a);
@@ -302,30 +281,20 @@ public class ResidentController {
         return out(r);
     }
 
-    private Map<Long, String> names() {
-        Map<Long, String> names = new HashMap<>();
-        users.findAll().forEach(u -> names.put(u.getId(), u.getFullName()));
-        return names;
-    }
-
     private ResidentOut out(Resident r) {
-        Map<Long, String> userNames = names();
         ResidentDiet diet = residentDiets.findFirstByResidentIdAndEndDateIsNullOrderByStartDateDesc(r.getId()).orElse(null);
-        Map<Long, Long> counts = assignments.findAll().stream()
-                .collect(Collectors.groupingBy(NurseAssignment::getNurseId, Collectors.counting()));
-        List<NurseOut> nurses = assignments.findByResidentId(r.getId()).stream()
-                .map(a -> users.findById(a.getNurseId()).orElseThrow())
-                .map(u -> new NurseOut(u.getId(), u.getFullName(), u.getRole().label(), counts.getOrDefault(u.getId(), 0L)))
-                .toList();
+        List<Long> nurseIds = assignments.findByResidentIdIn(List.of(r.getId())).stream()
+                .map(NurseAssignment::getNurseId).toList();
+        Room room = r.getRoom();
+        Physician physician = r.getPhysician();
         return new ResidentOut(r.getId(), r.getFirstName(), r.getLastName(), r.getDni(), r.getBirthDate(),
-                Period.between(r.getBirthDate(), LocalDate.now(clock)).getYears(), r.getPhone(), r.getAddress(),
-                r.getEmergencyContact(), r.getEmergencyPhone(), r.getRoom() == null ? null : r.getRoom().getId(),
-                r.getRoom() == null ? null : r.getRoom().getNumber(),
-                r.getPhysician() == null ? null : r.getPhysician().getId(),
-                r.getPhysician() == null ? null : r.getPhysician().getFullName(),
-                r.getPhysician() == null ? null : r.getPhysician().getPhone(), r.getAdmittedOn(), r.getStatus().name(),
-                r.getMonthlyFee(), userNames.get(r.getConfirmedBy()), r.getConfirmedAt(), r.getDischargedOn(),
-                r.getDischargeReason(), diet == null ? null : diets.findById(diet.getDietId()).map(DietType::getName).orElse(null),
-                diet == null ? null : diet.getObjective(), nurses);
+                r.ageOn(LocalDate.now(clock)), r.getPhone(), r.getAddress(), r.getEmergencyContact(),
+                r.getEmergencyPhone(), room == null ? null : room.getId(), room == null ? null : room.getNumber(),
+                physician == null ? null : physician.getId(), r.physicianName(),
+                physician == null ? null : physician.getPhone(), r.getAdmittedOn(), r.getStatus().name(),
+                r.getMonthlyFee(), names.all().get(r.getConfirmedBy()), r.getConfirmedAt(), r.getDischargedOn(),
+                r.getDischargeReason(),
+                diet == null ? null : diets.findById(diet.getDietId()).map(DietType::getName).orElse(null),
+                diet == null ? null : diet.getObjective(), nurses(users.findAllById(nurseIds)));
     }
 }

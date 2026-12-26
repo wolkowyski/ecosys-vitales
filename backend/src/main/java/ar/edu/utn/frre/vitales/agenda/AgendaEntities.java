@@ -52,15 +52,18 @@ public final class AgendaEntities {
             this.createdBy = createdBy;
         }
 
+        public void close(Status status, String notes) {
+            this.status = status;
+            this.notes = notes;
+        }
+
         public Long getId() { return id; }
         public Long getResidentId() { return residentId; }
         public Long getPhysicianId() { return physicianId; }
         public Instant getStartsAt() { return startsAt; }
         public String getReason() { return reason; }
         public Status getStatus() { return status; }
-        public void setStatus(Status status) { this.status = status; }
         public String getNotes() { return notes; }
-        public void setNotes(String notes) { this.notes = notes; }
         public Long getCreatedBy() { return createdBy; }
     }
 
@@ -97,7 +100,6 @@ public final class AgendaEntities {
         public Instant getStartsAt() { return startsAt; }
         public String getPlace() { return place; }
         public int getCapacity() { return capacity; }
-        public Long getCreatedBy() { return createdBy; }
     }
 
     public static class EnrollmentId implements Serializable {
