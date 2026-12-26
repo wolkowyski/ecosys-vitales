@@ -6,13 +6,13 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 @ConfigurationProperties(prefix = "vitales")
 public record AppProperties(String jwtSecret, int jwtHours, String timeZone, boolean demo) {
 
-    /** Default of application.yml: public, because it is in the repository. */
-    public static final String DEV_JWT_SECRET = "solo-para-desarrollo-cambiar-en-produccion-0123456789";
+    /** How every secret written in this public repository starts: anyone could sign a session with them. */
+    private static final String PUBLIC_SECRET = "solo-para-desarrollo";
 
     public AppProperties {
-        // Without the demo data this is a real deployment: tokens signed with a published key could be forged.
-        if (!demo && DEV_JWT_SECRET.equals(jwtSecret)) {
-            throw new IllegalStateException("JWT_SECRET must be set when DEMO_DATA is false");
+        if (jwtSecret == null || jwtSecret.length() < 32 || (!demo && jwtSecret.startsWith(PUBLIC_SECRET))) {
+            throw new IllegalStateException("Set JWT_SECRET to a random text of your own, of 32 characters or more. "
+                    + "To try the demo instead, set DEMO_DATA=true.");
         }
     }
 }

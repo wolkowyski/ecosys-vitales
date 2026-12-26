@@ -20,8 +20,4 @@ public class UserNames {
         users.findAll().forEach(u -> names.put(u.getId(), u.getFullName()));
         return names;
     }
-
-    public String of(Long id) {
-        return id == null ? null : users.findById(id).map(AppUser::getFullName).orElse(null);
-    }
 }

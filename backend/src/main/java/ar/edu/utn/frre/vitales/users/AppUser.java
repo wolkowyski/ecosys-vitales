@@ -37,19 +37,24 @@ public class AppUser {
     private String totpSecret;
     @Column(name = "totp_enabled")
     private boolean totpEnabled;
+    /** Goes in every token: raising it closes the sessions that are open. */
+    @Column(name = "session_version")
+    private long sessionVersion;
     @Column(name = "created_at")
     private Instant createdAt = Instant.now();
 
     protected AppUser() {
     }
 
-    public AppUser(String username, String fullName, String email, Role role, String passwordHash) {
+    public AppUser(String username, String fullName, String email, Role role, String passwordHash,
+                   boolean temporaryPassword) {
         this.username = username;
         this.fullName = fullName;
         this.email = email;
         this.role = role;
         this.area = role.area().name();
         this.passwordHash = passwordHash;
+        this.mustChangePassword = temporaryPassword;
     }
 
     public Long getId() { return id; }
@@ -62,11 +67,18 @@ public class AppUser {
     public Role getRole() { return role; }
     public void setRole(Role role) { this.role = role; this.area = role.area().name(); }
     public String getPasswordHash() { return passwordHash; }
-    public void setPasswordHash(String passwordHash) { this.passwordHash = passwordHash; }
+
+    /** A new password closes the sessions opened with the old one. */
+    public void changePassword(String newHash, boolean temporary) {
+        this.passwordHash = newHash;
+        this.mustChangePassword = temporary;
+        this.sessionVersion++;
+    }
+
     public boolean isActive() { return active; }
     public void setActive(boolean active) { this.active = active; }
     public boolean isMustChangePassword() { return mustChangePassword; }
-    public void setMustChangePassword(boolean value) { this.mustChangePassword = value; }
+    public long getSessionVersion() { return sessionVersion; }
     public String getTotpSecret() { return totpSecret; }
     public void setTotpSecret(String totpSecret) { this.totpSecret = totpSecret; }
     public boolean isTotpEnabled() { return totpEnabled; }

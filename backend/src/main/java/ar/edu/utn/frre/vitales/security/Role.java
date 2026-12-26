@@ -1,7 +1,7 @@
 package ar.edu.utn.frre.vitales.security;
 
-import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -33,45 +33,45 @@ public enum Role {
     private static final Set<Role> ALL = Set.of(values());
 
     /** Permission → roles that have it. */
-    private static final java.util.Map<String, Set<Role>> MATRIX = java.util.Map.ofEntries(
+    private static final Map<String, Set<Role>> MATRIX = Map.ofEntries(
             // RU1: residents
-            java.util.Map.entry("residents.read", Set.of(MANAGER, HEAD_NURSE, NURSE, RECEPTIONIST, ADMINISTRATIVE)),
-            java.util.Map.entry("residents.write", Set.of(MANAGER, HEAD_NURSE, NURSE, RECEPTIONIST, ADMINISTRATIVE)),
-            java.util.Map.entry("residents.confirm", Set.of(MANAGER)),
-            java.util.Map.entry("nurses.assign", Set.of(MANAGER, HEAD_NURSE)),
+            Map.entry("residents.read", Set.of(MANAGER, HEAD_NURSE, NURSE, RECEPTIONIST, ADMINISTRATIVE)),
+            Map.entry("residents.write", Set.of(MANAGER, HEAD_NURSE, NURSE, RECEPTIONIST, ADMINISTRATIVE)),
+            Map.entry("residents.confirm", Set.of(MANAGER)),
+            Map.entry("nurses.assign", Set.of(MANAGER, HEAD_NURSE)),
             // RU2 / RU5: medical record
-            java.util.Map.entry("records.read", Set.of(MANAGER, HEAD_NURSE, NURSE)),
-            java.util.Map.entry("records.edit", Set.of(MANAGER, HEAD_NURSE, NURSE)),
-            java.util.Map.entry("records.approve", Set.of(MANAGER, HEAD_NURSE)),
+            Map.entry("records.read", Set.of(MANAGER, HEAD_NURSE, NURSE)),
+            Map.entry("records.edit", Set.of(MANAGER, HEAD_NURSE, NURSE)),
+            Map.entry("records.approve", Set.of(MANAGER, HEAD_NURSE)),
             // RU3 / RU4: diets and menus
-            java.util.Map.entry("diets.manage", Set.of(MANAGER, HEAD_NURSE)),
-            java.util.Map.entry("kitchen.read", Set.of(MANAGER, HEAD_NURSE, NURSE, HEAD_COOK, COOK)),
-            java.util.Map.entry("menus.write", Set.of(HEAD_NURSE, HEAD_COOK, COOK)),
+            Map.entry("diets.manage", Set.of(MANAGER, HEAD_NURSE)),
+            Map.entry("kitchen.read", Set.of(MANAGER, HEAD_NURSE, NURSE, HEAD_COOK, COOK)),
+            Map.entry("menus.write", Set.of(HEAD_NURSE, HEAD_COOK, COOK)),
             // RU8 / RU10: inventory and orders
-            java.util.Map.entry("inventory.read", Set.of(MANAGER, HEAD_NURSE, NURSE, HEAD_COOK, COOK, ADMINISTRATIVE)),
-            java.util.Map.entry("inventory.medication", Set.of(HEAD_NURSE, NURSE)),
-            java.util.Map.entry("inventory.food", Set.of(HEAD_COOK, COOK)),
-            java.util.Map.entry("orders.read", Set.of(MANAGER, HEAD_NURSE, HEAD_COOK, ADMINISTRATIVE)),
-            java.util.Map.entry("orders.request", Set.of(HEAD_NURSE, HEAD_COOK)),
-            java.util.Map.entry("orders.process", Set.of(ADMINISTRATIVE)),
-            java.util.Map.entry("orders.approve", Set.of(MANAGER)),
-            java.util.Map.entry("suppliers.manage", Set.of(ADMINISTRATIVE)),
+            Map.entry("inventory.read", Set.of(MANAGER, HEAD_NURSE, NURSE, HEAD_COOK, COOK, ADMINISTRATIVE)),
+            Map.entry("inventory.medication", Set.of(HEAD_NURSE, NURSE)),
+            Map.entry("inventory.food", Set.of(HEAD_COOK, COOK)),
+            Map.entry("orders.read", Set.of(MANAGER, HEAD_NURSE, HEAD_COOK, ADMINISTRATIVE)),
+            Map.entry("orders.request", Set.of(HEAD_NURSE, HEAD_COOK)),
+            Map.entry("orders.process", Set.of(ADMINISTRATIVE)),
+            Map.entry("orders.approve", Set.of(MANAGER)),
+            Map.entry("suppliers.manage", Set.of(ADMINISTRATIVE)),
             // Agenda
-            java.util.Map.entry("appointments.read", Set.of(MANAGER, HEAD_NURSE, NURSE, RECEPTIONIST)),
-            java.util.Map.entry("appointments.write", Set.of(MANAGER, HEAD_NURSE, RECEPTIONIST)),
-            java.util.Map.entry("activities.read", ALL),
-            java.util.Map.entry("activities.write", Set.of(ADMINISTRATIVE)),
-            java.util.Map.entry("activities.enroll", Set.of(RECEPTIONIST, ADMINISTRATIVE)),
+            Map.entry("appointments.read", Set.of(MANAGER, HEAD_NURSE, NURSE, RECEPTIONIST)),
+            Map.entry("appointments.write", Set.of(MANAGER, HEAD_NURSE, RECEPTIONIST)),
+            Map.entry("activities.read", ALL),
+            Map.entry("activities.write", Set.of(ADMINISTRATIVE)),
+            Map.entry("activities.enroll", Set.of(RECEPTIONIST, ADMINISTRATIVE)),
             // Fees and finances
-            java.util.Map.entry("billing.read", Set.of(MANAGER, RECEPTIONIST, ADMINISTRATIVE)),
-            java.util.Map.entry("billing.charge", Set.of(RECEPTIONIST, ADMINISTRATIVE)),
-            java.util.Map.entry("finance.read", Set.of(MANAGER)),
+            Map.entry("billing.read", Set.of(MANAGER, RECEPTIONIST, ADMINISTRATIVE)),
+            Map.entry("billing.charge", Set.of(RECEPTIONIST, ADMINISTRATIVE)),
+            Map.entry("finance.read", Set.of(MANAGER)),
             // RU6: reports, users, audit
-            java.util.Map.entry("reports.read", Set.of(MANAGER, ADMINISTRATIVE)),
-            java.util.Map.entry("users.manage", Set.of(MANAGER, ADMINISTRATIVE)),
-            java.util.Map.entry("audit.read", Set.of(MANAGER, ADMINISTRATIVE)),
+            Map.entry("reports.read", Set.of(MANAGER, ADMINISTRATIVE)),
+            Map.entry("users.manage", Set.of(MANAGER, ADMINISTRATIVE)),
+            Map.entry("audit.read", Set.of(MANAGER, ADMINISTRATIVE)),
             // RU7: internal chat
-            java.util.Map.entry("chat", ALL));
+            Map.entry("chat", ALL));
 
     public boolean can(String permission) {
         Set<Role> roles = MATRIX.get(permission);
@@ -82,8 +82,8 @@ public enum Role {
     }
 
     public List<String> permissions() {
-        return MATRIX.entrySet().stream().filter(e -> e.getValue().contains(this)).map(java.util.Map.Entry::getKey)
-                .sorted().toList();
+        return MATRIX.entrySet().stream().filter(e -> e.getValue().contains(this)).map(Map.Entry::getKey).sorted()
+                .toList();
     }
 
     /** Chat channels this role takes part in (RSW 1.7.3: group chats by area). */
@@ -94,9 +94,5 @@ public enum Role {
             case RECEPTION, ADMINISTRATION -> List.of("GENERAL", "ADMINISTRATION");
             case MANAGEMENT -> List.of("GENERAL", "NURSING", "KITCHEN", "ADMINISTRATION");
         };
-    }
-
-    public static List<String> allPermissions() {
-        return Arrays.stream(values()).flatMap(r -> r.permissions().stream()).distinct().sorted().toList();
     }
 }

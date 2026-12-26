@@ -3,6 +3,7 @@ package ar.edu.utn.frre.vitales.security;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Optional;
 
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
@@ -25,16 +26,19 @@ import ar.edu.utn.frre.vitales.users.AppUser;
 @Service
 public class TokenService {
 
-    public static final String TYPE = "typ";
+    static final String TYPE = "typ";
+    static final String SESSION = "ses";
     private final JwtEncoder encoder;
     private final JwtDecoder mfaDecoder;
+    private final CurrentUser users;
     private final AppProperties properties;
     private final Clock clock;
 
-    public TokenService(JwtEncoder encoder, @Qualifier("mfaDecoder") JwtDecoder mfaDecoder, AppProperties properties,
-                        Clock clock) {
+    public TokenService(JwtEncoder encoder, @Qualifier("mfaDecoder") JwtDecoder mfaDecoder, CurrentUser users,
+                        AppProperties properties, Clock clock) {
         this.encoder = encoder;
         this.mfaDecoder = mfaDecoder;
+        this.users = users;
         this.properties = properties;
         this.clock = clock;
     }
@@ -47,20 +51,21 @@ public class TokenService {
         return issue(user, "mfa", Duration.ofMinutes(5));
     }
 
-    /** Returns the user id of a valid MFA token, or null. */
-    public Long userFromMfaToken(String token) {
+    /** Who already gave the right password, if the token of the first step is still good. */
+    public Optional<AppUser> userOfMfaToken(String token) {
         try {
             Jwt jwt = mfaDecoder.decode(token);
-            return "mfa".equals(jwt.getClaimAsString(TYPE)) ? Long.valueOf(jwt.getSubject()) : null;
-        } catch (JwtException | NumberFormatException e) {
-            return null;
+            return "mfa".equals(jwt.getClaimAsString(TYPE)) ? users.of(jwt) : Optional.empty();
+        } catch (JwtException e) {
+            return Optional.empty();
         }
     }
 
     private String issue(AppUser user, String type, Duration ttl) {
         Instant now = clock.instant();
         JwtClaimsSet claims = JwtClaimsSet.builder().issuer("ecosys-vitales").subject(String.valueOf(user.getId()))
-                .issuedAt(now).expiresAt(now.plus(ttl)).claim("role", user.getRole().name()).claim(TYPE, type).build();
+                .issuedAt(now).expiresAt(now.plus(ttl)).claim(SESSION, user.getSessionVersion()).claim(TYPE, type)
+                .build();
         return encoder.encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(), claims))
                 .getTokenValue();
     }
